@@ -476,3 +476,93 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .skin-preview.dim { filter: brightness(0) opacity(.25); }
 .evo-arrow { position: absolute; right: -16px; top: 50%; transform: translateY(-50%); font-size: 20px; color: #94a3b8; z-index: 1; }
 @media (max-width: 520px) { .evo-arrow { display: none; } }
+
+/* ---------- 特殊乘客 ---------- */
+.vip-chip { padding: 4px 10px; border-radius: 99px; background: #fff7d1; color: #78350f; border: 2px solid var(--yellow); font-weight: 900;
+  font-size: 13px; white-space: nowrap; }
+.vip-result { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 4px 0; padding: 4px 8px; border-radius: 12px;
+  background: #fef2f2; color: #991b1b; font-size: 14px; }
+.vip-result.ok { background: #fff7d1; color: #78350f; }
+.vip-result .vip-icon { font-size: 26px; }
+.vip-result b { color: #b45309; }
+
+/* ---------- 首页：闯关 / 换乘谜题入口 ---------- */
+.mission-cards { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; margin-top: 14px; }
+@media (max-width: 620px) { .mission-cards { grid-template-columns: 1fr; } }
+.mission-card { display: flex; align-items: center; gap: 14px; text-align: left; border-radius: 24px; padding: 16px 18px; color: #fff;
+  box-shadow: 0 6px 0 rgba(29,42,77,.25); min-width: 0; transition: transform .1s; }
+.mission-card:active { transform: translateY(3px); }
+.levels-card { background: linear-gradient(135deg, #f97316, #e11d48); }
+.puzzle-card { background: linear-gradient(135deg, #8b5cf6, #2563eb); }
+.mc-icon { font-size: 44px; flex: none; }
+.mc-body { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.mc-body b { font-family: var(--display); font-weight: normal; font-size: 30px; line-height: 1.1; }
+.mc-body span { font-size: 14px; opacity: .95; overflow-wrap: anywhere; }
+.mission-card .lc-go { background: rgba(255,255,255,.25); }
+
+/* ---------- 关卡地图 ---------- */
+.rank-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #fff; border-radius: 99px; padding: 8px 16px;
+  font-weight: bold; box-shadow: 0 4px 0 rgba(29,42,77,.1); margin: 6px 0 4px; }
+.rank-badge { background: #fff7d1; border: 2px solid var(--yellow); border-radius: 99px; padding: 2px 12px; }
+.rank-next { color: var(--ink2); font-weight: normal; font-size: 14px; }
+.chapter { margin-top: 18px; }
+.chapter-title { font-family: var(--display); font-weight: normal; font-size: 24px; margin: 0 0 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.chapter-title small { font-family: var(--body); font-size: 14px; color: var(--ink2); }
+.chapter-no { font-family: var(--body); font-size: 13px; font-weight: 900; background: var(--line); color: #fff; padding: 3px 10px; border-radius: 99px; }
+.level-path { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; position: relative; }
+@media (max-width: 760px) { .level-path { grid-template-columns: repeat(3, 1fr); } }
+.level-node { position: relative; background: #fff; border-radius: 20px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  border: 4px solid var(--line); box-shadow: 0 5px 0 rgba(29,42,77,.12); transform: translateY(calc(sin(var(--i) * 1.4rad) * 8px)); }
+.level-node:active:not(:disabled) { transform: translateY(3px); }
+.level-node.locked { border-color: #cbd5e1; background: #f1f5f9; color: #94a3b8; }
+.level-node.full { background: #fff7d1; }
+.ln-num { width: 44px; height: 44px; border-radius: 50%; background: var(--line); color: #fff; font-weight: 900; font-size: 22px;
+  display: flex; align-items: center; justify-content: center; }
+.level-node.locked .ln-num { background: #e2e8f0; }
+.ln-title { font-size: 13px; font-weight: bold; text-align: center; line-height: 1.3; min-height: 2.6em; }
+.ln-stars i { font-style: normal; color: #cbd5e1; font-size: 18px; }
+.ln-stars i.on { color: #f59e0b; }
+
+/* ---------- 关卡开始 / 结果 ---------- */
+.level-intro .sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.goal-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.goal-list li { background: #fff; color: var(--ink); border-radius: 14px; padding: 8px 14px; font-size: 16px; box-shadow: 0 3px 0 rgba(29,42,77,.08); }
+.goal-list li.ok { background: #dcfce7; }
+.goal-list.big li { font-size: 18px; }
+.vip-intro { background: #fff7d1; border: 3px solid var(--yellow); border-radius: 16px; padding: 8px 14px; font-weight: bold; display: flex; align-items: center; gap: 8px; }
+.vip-intro span { font-size: 30px; }
+.level-result { background: #fff; border-radius: 24px; padding: 12px 18px; margin: 8px 0; text-align: center; box-shadow: 0 5px 0 rgba(29,42,77,.1); }
+.big-stars { font-size: 64px; letter-spacing: 8px; line-height: 1.1; }
+.big-stars span { color: #e2e8f0; display: inline-block; }
+.big-stars span.on { color: #f59e0b; animation: starpop .5s backwards; text-shadow: 0 3px 0 #b45309; }
+@keyframes starpop { from { transform: scale(0) rotate(-90deg); } 70% { transform: scale(1.3); } }
+
+/* ---------- 换乘谜题 ---------- */
+.puzzle-q { background: #fff; border-radius: 18px; padding: 12px 14px; margin: 8px 0; font-size: 17px; line-height: 2; box-shadow: 0 4px 0 rgba(29,42,77,.1); }
+.puzzle-q .read-btn { margin-left: 6px; padding: 4px 10px; }
+.pin { padding: 2px 10px; border-radius: 99px; color: #fff; }
+.pin.start { background: #16a34a; }
+.pin.end { background: #dc2626; }
+.lc-num.sm { width: 28px; height: 28px; font-size: 16px; vertical-align: middle; box-shadow: none; }
+.netmap { width: 100%; height: auto; max-height: 48vh; display: block; border-radius: 18px; background: #f8fbff; box-shadow: 0 4px 0 rgba(29,42,77,.1); }
+.pulse-ring { animation: ringpulse 1s infinite alternate; transform-box: fill-box; transform-origin: center; }
+@keyframes ringpulse { to { transform: scale(1.18); } }
+.puzzle-opts { margin-top: 12px; }
+.puzzle-opts button { position: relative; font-size: 18px; }
+.puzzle-opts button small { font-size: 12px; font-weight: normal; color: var(--ink2); }
+.puzzle-opts button.wrong { background: #fee2e2; color: #991b1b; text-decoration: line-through; }
+.opt-no { width: 26px; height: 26px; border-radius: 50%; background: #fde047; border: 2px solid #1d2a4d; font-size: 14px !important; display: inline-flex; align-items: center; justify-content: center; }
+.solved { color: var(--green-dark); font-weight: bold; }
+.transfer .walk { animation: walk 1s infinite alternate; }
+@keyframes walk { from { transform: translateX(-30px); } to { transform: translateX(30px); } }
+
+/* ---------- 乘客图鉴 ---------- */
+.vip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.vip-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 12px 8px; border-radius: 16px; background: #f1f5fb; color: #94a3b8; }
+.vip-card.on { background: #fff7d1; color: var(--ink); box-shadow: 0 3px 0 #e0b100; }
+.vip-big { font-size: 40px; }
+.vip-card small { font-size: 12px; line-height: 1.4; }
+.vip-count { font-size: 12px; font-weight: 900; background: #fff; border-radius: 99px; padding: 2px 8px; color: #b45309; }
+.continue-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.continue-note span { flex-basis: 100%; }
+.reset-pos { margin-left: auto; background: #fff; border: 2px solid #cbd5e1; border-radius: 99px; padding: 4px 12px; font-size: 14px; font-weight: bold; }

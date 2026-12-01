@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { LEVELS, transfersAt } from "../lib/lines";
 import { say, sfx, speak } from "../lib/sound";
-import { drawScene } from "./scene";
+import { drawScene, STATION_AHEAD } from "./scene";
+import { VIPS, VIP_COINS } from "../lib/vips";
 import { START_PASSENGERS, RULES, stopOutcome, WRONG_DOOR_PENALTY, LATE_BONUS, EVENT_BONUS, EVENT_PENALTY } from "../lib/rules";
 
 const ACC = 2.4; // 加速 m/s²
@@ -73,7 +74,8 @@ function parTime(len, vm) {
 }
 
 // 驾驶画面：负责一位小司机的一整趟行程
-export default function Drive({ line, trip, player, onFinish, onQuit, muted, onMute, skin }) {
+// startPax / startCombo：换乘第二段接着上一段的乘客和连击
+export default function Drive({ line, trip, player, onFinish, onQuit, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0 }) {
   const lv = LEVELS[line.level];
   const vm = lv.vmax / 3.6;
   const wrapRef = useRef(null);
@@ -91,8 +93,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
   const [lateRun, setLateRun] = useState(false);
   const [evt, setEvt] = useState(null); // 正在进行、需要按按钮的小事件
   const lastR = results.current[results.current.length - 1];
-  const onboard = lastR ? lastR.onboard : START_PASSENGERS;
-  const combo = lastR ? lastR.combo : 0;
+  const onboard = lastR ? lastR.onboard : startPax;
+  const combo = lastR ? lastR.combo : startCombo;
   const preciseTol = lv.tol * 0.4; // 精准停车范围（米）
 
   const seg = trip.segs[segIdx];
@@ -120,7 +122,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
       phase: "ready", x: 0, v: 0, t: 0, dwell: 0, over: 0, door: 0,
       warnAt: 0, hudAt: 0, tip: "", load: onboard, boarded: false, called: false, ff: false, boardAnim: 0,
       pending: null, late: null, lateWill: false,
-      ev: null, evStarted: false, evResult: null, work: null, alert: null, said: new Set(), readyAt: performance.now(),
+      ev: null, evStarted: false, evResult: null, work: null, alert: null, said: new Set(), readyAt: performance.now(), maxV: 0,
     };
     setEvt(null);
     setPhase("ready");
@@ -133,6 +135,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     // 语音顺序：先告诉小朋友怎么做，再播报站点信息
     say(segIdx === 0 ? "小司机，按住右边绿色的加速按钮，出发啦！" : "按住绿色的加速按钮，发车！", { interrupt: true });
     g.current.said.add("go");
+    // 有特殊乘客：先说他的要求，再报站
+    if (seg.vip) say(VIPS[seg.vip].say);
     announce(departCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), segIdx % 2 === 1), { queue: true });
   }, [segIdx]);
 
@@ -156,6 +160,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     s.pending = {
       station: seg.to, err, precision, bonus, penalty, total, stars, title, missed, time: s.t, kind,
       wrongDoor: false, lateBonus: false, event: s.evResult, eventType: seg.event && seg.event.type,
+      maxKmh: Math.round(s.maxV * 3.6), vip: seg.vip || null, lateHad: !!seg.late && !missed, line: line.id,
     };
     if (missed) {
       sfx.miss();
@@ -240,7 +245,9 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     const p = s.pending;
     const before = onboard;
     const out = stopOutcome(before, combo, p);
-    const r = { ...p, before, ...out, coins: out.board };
+    // 特殊乘客：做到了送感谢卡和金币（不影响乘客人数，所以不影响排行榜）
+    const vipOk = !!(p.vip && VIPS[p.vip].check({ ...p, bonus: p.bonus }));
+    const r = { ...p, before, ...out, vipOk, coins: out.board + (vipOk ? VIP_COINS : 0) };
     s.load = r.onboard;
     results.current.push(r);
     s.phase = "done";
@@ -250,6 +257,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     // 读出这一站的结果
     const parts = [p.missed ? "冲过站啦" : p.title.replace(/！/g, ""), `上来${out.board}位乘客`];
     if (out.mult > 1) parts.push(`连击${out.combo}`);
+    if (p.vip) parts.push(vipOk ? VIPS[p.vip].thanks.replace(/^[^：]*：/, `${VIPS[p.vip].name.replace(/（.*）/, "")}说，`) : `没做到${VIPS[p.vip].name.replace(/（.*）/, "")}的要求，下次加油`);
     parts.push(segIdx === trip.segs.length - 1 ? "按绿色按钮看成绩" : "按绿色按钮发车");
     say(parts.join("，") + "。");
   }
@@ -351,7 +359,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           }
         }
         // 快进：限速区、施工区、小事件附近都不快进
-        s.ff = s.phase === "run" && seg.len - s.x > FF_UNTIL &&
+        // 出站前不快进：让小朋友看清列车驶出车站
+        s.ff = s.phase === "run" && seg.len - s.x > FF_UNTIL && s.x > STATION_AHEAD + 10 &&
           !(lim0 && s.x > lim0.from - 250 && s.x < lim0.to) &&
           !s.ev &&
           !(zone && s.x > zone.from - 250 && s.x < zone.to) &&
@@ -362,6 +371,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         else if (inp.acc) a = ACC * (1 - Math.pow(s.v / vm, 3) * 0.7);
         else a = -DRAG;
         s.v = Math.max(0, Math.min(vm, s.v + a * dt));
+        if (s.phase === "run") s.maxV = Math.max(s.maxV, s.v);
         s.x += s.v * dt;
         if (s.phase === "run") s.t += dt;
         const remain = seg.len - s.x;
@@ -464,7 +474,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
     const draw = () => {
       const s = g.current;
-      drawScene(c, W, H, s, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: seg.door === "左" });
+      drawScene(c, W, H, s, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0 });
     };
 
     const frame = (now) => {
@@ -613,9 +623,10 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
             )}
           </div>
 
-          {(hud.limit || (hud.ff && phase === "run") || combo > 0) && (
+          {(hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip) && (
             <div className="badges">
               {combo > 0 && <div className="combo">🔥 连击 {combo}</div>}
+              {seg.vip && <div className="vip-chip" title={VIPS[seg.vip].name}>{VIPS[seg.vip].icon} {VIPS[seg.vip].need}</div>}
               {hud.limit && <div className={"limit" + (hud.over ? " over" : "")}><b>{hud.limit}</b></div>}
               {hud.ff && phase === "run" && <div className="ff">⏩ 快进</div>}
             </div>
@@ -647,6 +658,14 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
               <span>⬇️ 下车 <b>{card.alight}</b></span>
               <span>⬆️ 上车 <b>{card.board}</b></span>
             </div>
+            {card.vip && (
+              <div className={"vip-result" + (card.vipOk ? " ok" : "")}>
+                <span className="vip-icon">{VIPS[card.vip].icon}</span>
+                {card.vipOk
+                  ? <span>{VIPS[card.vip].thanks}<b> 感谢卡 +1 · 🪙 +{VIP_COINS}</b></span>
+                  : <span>没做到：{VIPS[card.vip].name}要“{VIPS[card.vip].need}”</span>}
+              </div>
+            )}
             {(card.mult > 1 || card.wrongDoor || card.lateBonus || card.event) && (
               <div className="pax-extra">
                 {card.mult > 1 && <span className="hot">🔥 连击 {card.combo}：上车 ×{card.mult}</span>}
