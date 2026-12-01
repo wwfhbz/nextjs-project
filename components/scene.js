@@ -95,15 +95,13 @@ function drawSceneInner(c, W, H, s, o) {
   const { seg, line, terminal, doorsOpen, skin } = o;
   // 每米像素：横向尽量拉长车厢，接近真实比例
   // 竖屏（手机）时画面更高，放大一些，列车不至于太小
-  // refH：稳定的参考高度（按屏幕算），面板高度变化时画面比例不跟着跳
-  const RH = o.refH || H;
-  const portrait = RH > W * 0.9;
-  const sc = clamp(Math.max(W / 90, portrait ? RH / 62 : 0), 4, 13);
+  // 画面比例只看宽度：面板高度、浏览器地址栏怎么变，画面都不会放大缩小
+  const sc = clamp(W / 90, 4, 13);
   const headX = W * 0.56;
   const X = (m) => headX + (m - s.x) * sc;
   const ty = H * 0.85; // 轨面
   // 车高（含车顶设备）像素；限制高度让车厢保持修长
-  const th = clamp(Math.min(RH * 0.34, CAR_LEN * sc * (portrait ? 0.95 : 0.5)), 56, 170); // 留出上方墙面画壁画
+  const th = clamp(Math.min(H * 0.34, CAR_LEN * sc * 0.5), 56, 170); // 车高只跟比例走（画面不会太矮时），留出上方墙面画壁画
   const vs = th / 3.8; // 每米像素（竖直）
   const bodyBot = ty - 0.95 * vs; // 车体底部（地板）
   const bodyTop = bodyBot - 2.95 * vs; // 车顶
@@ -207,7 +205,8 @@ function drawSceneInner(c, W, H, s, o) {
   // ---------- 车站：站厅比站台长，车头前面还要开一段才出站 ----------
   atStation.forEach(({ mark, wa, wb, onWall, name }) => {
     if (!onWall) return;
-    const top = 0, ceil = H * 0.075;
+    // 墙高固定（按车的大小算），画面再高也不会把壁画、时钟放大；多出来的上方是深色吊顶
+    const top = 0, ceil = Math.max(H * 0.075, bodyTop - 8 * vs);
     const g = c.createLinearGradient(0, top, 0, ty);
     g.addColorStop(0, "#f7f9fc");
     g.addColorStop(1, "#dfe6ef");

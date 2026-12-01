@@ -143,9 +143,9 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     setCanClose(false);
     setLateRun(false);
     releaseAll();
-    // 自动驾驶：安安静静地开，只在屏幕上写下一站（不响铃、不说话，免得每隔几秒吵一次）
+    // 自动驾驶：不响铃，只简短报一下下一站（小朋友听站名就知道开到哪了）
     if (auto) {
-      setBanner({ zh: `自动驾驶中，下一站 ${seg.to}`, en: null });
+      announce({ zh: `下一站，${seg.to}`, en: null });
       return;
     }
     sfx.doorClose();
@@ -443,7 +443,10 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           // 列车进站时就播报到站（站台长约 120 米）
           if (!s.called && remain < 150) {
             s.called = true;
-            if (auto) setBanner({ zh: `${seg.to} 到了`, en: null });
+            if (auto) {
+              const tr = transfersAt(seg.to, line.id);
+              announce({ zh: `${seg.to}到了${tr.length ? "，可换乘" + cnTransfer(tr) : ""}`, en: null });
+            }
             else announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
           }
           if (remain < -lv.tol) { s.phase = "missed"; setPhase("missed"); }
@@ -522,11 +525,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
     const draw = () => {
       const s = g.current;
-      // refH：按屏幕大小定画面比例，下面面板高度变化时画面不会忽大忽小
-      // （只有画面被压得很矮时才跟着缩小，免得列车被截掉）
-      const refH = Math.min(H * 1.3, window.innerHeight * 0.57);
       const view = s.dispX !== undefined && s.dispX !== s.x ? { ...s, x: s.dispX } : s;
-      drawScene(c, W, H, view, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0, refH, calm: auto });
+      drawScene(c, W, H, view, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0 });
     };
 
     const frame = (now) => {
