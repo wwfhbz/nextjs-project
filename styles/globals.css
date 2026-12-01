@@ -463,3 +463,16 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .rule.work { background: #ffedd5; }
 .read-btn { margin-left: auto; font-family: var(--body); font-size: 15px; font-weight: bold; background: #fff; border-radius: 99px;
   padding: 8px 14px; box-shadow: 0 3px 0 rgba(29,42,77,.15); }
+
+/* ---------- 列车进化 ---------- */
+.evo-path { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 14px; }
+.evo-card { position: relative; background: #fff; border-radius: 22px; padding: 12px; display: flex; flex-direction: column; gap: 6px;
+  border: 4px solid transparent; box-shadow: 0 5px 0 rgba(29,42,77,.1); min-width: 0; }
+.evo-card.using { border-color: var(--green); }
+.evo-card.next { border-color: var(--yellow); }
+.evo-card.locked:not(.next) { background: #eef2f8; }
+.evo-stage { align-self: flex-start; font-size: 12px; font-weight: 900; background: #1d2a4d; color: #fff; padding: 2px 10px; border-radius: 99px; }
+.evo-card b { font-size: 19px; }
+.skin-preview.dim { filter: brightness(0) opacity(.25); }
+.evo-arrow { position: absolute; right: -16px; top: 50%; transform: translateY(-50%); font-size: 20px; color: #94a3b8; z-index: 1; }
+@media (max-width: 520px) { .evo-arrow { display: none; } }
