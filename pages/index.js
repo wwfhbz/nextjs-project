@@ -3,13 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
 import { say, setMuted, sfx } from "../lib/sound";
-import { ACHIEVEMENTS, addPuzzleSolved, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
+import { ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
 import { makePoster } from "../lib/poster";
 import { CHAPTERS, LEVEL_LIST, STAR_COINS, evalLevel, levelPlan, rankByStars } from "../lib/levels";
-import { makePuzzle, linesAt } from "../lib/transfer";
+import { DIFFICULTY, STORY_MISSIONS, bestChoice, bestRoute, choicesAt, costToGo, isTransfer, judgeChoice, judgeOff, judgeStay, missionLevel, randomMission, sayPlan, terminalOf } from "../lib/escort";
 import { VIPS, VIP_ORDER } from "../lib/vips";
 import NetMap from "../components/NetMap";
 import { apiEnabled, fetchDaily, submitDaily } from "../lib/api";
@@ -33,7 +33,7 @@ function saveScore(id, entry) {
   return b;
 }
 // 首页“读给我听”：给还不认字的小朋友
-const HOW_TO = "怎么开地铁？按住绿色的加速按钮，列车就出发。快到站的时候，按住红色的刹车按钮，" +
+const HOW_TO = "怎么开地铁？先看前面的信号灯：红灯上面有数字在倒数，要等一等，不能按加速。变成绿灯以后，马上按住绿色的加速按钮，列车就出发，绿灯一亮就走是完美起步，能多拿金币。快到站的时候，按住红色的刹车按钮，" +
   "让车头的绿色小箭头对准红色的停车牌。停稳以后车门会自动打开，" +
   "乘客上完了再按橙色的关门按钮。如果有乘客跑过来，先等一等他。路上听到提示，就按中间黄色的按钮。" +
   "停得越准，上车的乘客越多，车上乘客最多的小司机获胜！";
@@ -71,9 +71,11 @@ export default function Home() {
   const [today, setToday] = useState(null);
   const [globalTop, setGlobalTop] = useState(null); // 今日挑战全网排行
   const [myRanks, setMyRanks] = useState({}); // { 玩家序号: { rank, total } }
-  // 闯关 / 换乘谜题：{ kind: "level" | "puzzle", level, puzzle, firstTry, wrong: [], leg, legResults, outcome }
+  // 闯关 / 换乘挑战：{ kind: "level" | "escort", level, legResults, outcome }
   const [mission, setMission] = useState(null);
   const [runId, setRunId] = useState(0);
+  // 换乘挑战进行中的状态（见下面“换乘挑战”）
+  const [esc, setEsc] = useState(null);
 
   useEffect(() => {
     setBoard(loadBoard());
@@ -126,6 +128,7 @@ export default function Home() {
   }
 
   function finish(results) {
+    if (mission && mission.kind === "escort") return escArrive(results);
     if (mission) return finishMission(results);
     const list = [...all, results];
     setAll(list);
@@ -161,19 +164,13 @@ export default function Home() {
 
   const top = (board[boardId] || []).slice(0, 5);
 
-  // ---------- 闯关 / 换乘谜题 ----------
-  const legPlan = (pz, k) => {
-    const L = LINES.find((l) => l.id === pz.legs[k].line);
-    const g = pz.legs[k];
-    return { line: L, trip: buildTrip(L, g.startIndex, g.dir, g.stops) };
-  };
+  // ---------- 闯关 ----------
   function openLevel(level) {
     sfx.unlock();
     setPk(false);
     setDaily(null);
-    if (level.puzzle) {
-      setMission({ kind: "level", level, puzzle: makePuzzle(level.puzzle), firstTry: true, wrong: [], leg: 0, legResults: [] });
-      setScreen("puzzle");
+    if (level.escort) {
+      startEscort(STORY_MISSIONS.find((m) => m.id === level.escort), level);
       return;
     }
     const plan = levelPlan(level);
@@ -183,69 +180,159 @@ export default function Home() {
     setScreen("levelIntro");
     say(`第${level.id}关，${level.title}。一颗星：${level.goals[0].text}。两颗星：${level.goals[1].text}。三颗星：${level.goals[2].text}。`, { interrupt: true });
   }
-  function openPuzzle() {
-    sfx.unlock();
-    setPk(false);
-    setDaily(null);
-    setMission({ kind: "puzzle", puzzle: makePuzzle(Date.now() % 100000), firstTry: true, wrong: [], leg: 0, legResults: [] });
-    setScreen("puzzle");
-  }
-  useEffect(() => {
-    if (screen !== "puzzle" || !mission || !mission.puzzle || mission.wrong.length) return;
-    const pz = mission.puzzle;
-    say(`换乘谜题：要从${pz.A}去${pz.B}。${pz.A}在${pz.x}号线，${pz.B}在${pz.y}号线。要在哪一站换乘呢？点一点黄色的圆圈。`, { interrupt: true });
-  }, [screen, mission && mission.puzzle]);
-  function pickTransfer(name) {
-    const pz = mission.puzzle;
-    if (name === pz.T) {
-      sfx.win();
-      setProgress(addPuzzleSolved());
-      say(`答对啦！${pz.T}同时在${pz.x}号线和${pz.y}号线上。我们先坐${pz.x}号线到${pz.T}，再换${pz.y}号线。出发！`, { interrupt: true });
-      setMission({ ...mission, solved: true });
-      setTimeout(() => {
-        const plan = legPlan(pz, 0);
-        setMission((m) => ({ ...m, leg: 0, legResults: [] }));
-        beginRun(plan.line, plan.trip);
-      }, 2200);
-    } else {
-      sfx.miss();
-      say(`不对哦，${name}不在${linesAt(name).includes(pz.x) ? pz.y : pz.x}号线上。换乘站要同时在${pz.x}号线和${pz.y}号线上，再找找！`, { interrupt: true });
-      setMission({ ...mission, firstTry: false, wrong: [...mission.wrong, name] });
-    }
-  }
   function finishMission(results) {
     const got = recordTrip(line, trip, results, null, players[0] || "小司机");
     if (got.length) setFresh((f) => [...f, ...got]);
-    // 换乘：第一段开完，去换乘
-    if (mission.puzzle && mission.leg === 0) {
-      setMission({ ...mission, leg: 1, legResults: results });
-      setProgress(loadProgress());
-      setScreen("transfer");
-      const pz = mission.puzzle;
-      say(`到${pz.T}啦！现在下车换乘${pz.y}号线，开往${pz.B}。`, { interrupt: true });
-      return;
-    }
     const rs = [...mission.legResults, ...results];
     setAll([rs]);
-    let outcome = null;
-    if (mission.kind === "level") {
-      const ev = evalLevel(mission.level, rs, { firstTry: mission.firstTry });
-      const saved = saveLevel(mission.level.id, ev.stars, STAR_COINS);
-      if (saved.fresh.length) setFresh((f) => [...f, ...saved.fresh]);
-      outcome = { ...ev, gainedCoins: saved.coins };
-      say(ev.stars ? `过关啦！你拿到了${ev.stars}颗星！` : "差一点点，再试一次吧！", { interrupt: true });
-      ev.stars ? sfx.win() : sfx.miss();
-    } else {
-      sfx.win();
-      say(`到达${mission.puzzle.B}啦！车上一共有${pax(rs)}位乘客！`, { interrupt: true });
-    }
+    const ev = evalLevel(mission.level, rs);
+    const saved = saveLevel(mission.level.id, ev.stars, STAR_COINS);
+    if (saved.fresh.length) setFresh((f) => [...f, ...saved.fresh]);
+    const outcome = { ...ev, gainedCoins: saved.coins };
+    say(ev.stars ? `过关啦！你拿到了${ev.stars}颗星！` : "差一点点，再试一次吧！", { interrupt: true });
+    ev.stars ? sfx.win() : sfx.miss();
     setMission({ ...mission, outcome, legResults: rs });
     setProgress(loadProgress());
     setScreen("result");
   }
-  function continueTransfer() {
-    const plan = legPlan(mission.puzzle, 1);
-    beginRun(plan.line, plan.trip);
+
+  // ---------- 换乘挑战：护送乘客去目的地 ----------
+  // esc = { m 任务, D 难度, at 现在在哪站, ride 正在坐的车 {line, dir} | null, fresh 刚上车,
+  //         wrong 这一步走错了（下一站乘客会发现）, mistakes 走错次数, help 走错两次后乘客直接说路线,
+  //         results 每一站的结果, auto 这一站是不是自动驾驶, msg 乘客说的话, level 闯关关卡 }
+  const escC = esc ? costToGo(esc.m.to) : null;
+  const escRun = !!(esc && mission && mission.kind === "escort");
+  const escHint = esc ? (esc.help ? "full" : DIFFICULTY[esc.D].hint) : null;
+  const lineOf = (id) => LINES.find((l) => l.id === id);
+  const escSay = (text) => say(text, { interrupt: true });
+
+  function startEscort(m, level = null) {
+    sfx.unlock();
+    setPk(false);
+    setDaily(null);
+    setFresh([]);
+    setMission({ kind: "escort", level, legResults: [] });
+    const D = level ? missionLevel(m) : m.level || missionLevel(m);
+    setEsc({ m, D, at: m.from, ride: null, fresh: false, wrong: null, mistakes: 0, help: false, results: [], auto: false, msg: m.story, level });
+    setScreen("escortIntro");
+    let t = `${m.name}说：${m.story}我在${m.from}，要去${m.to}。小司机，请你送我过去！`;
+    if (DIFFICULTY[D].hint === "full") t += "路线是这样的：" + sayPlan(m.from, m.to);
+    escSay(t);
+  }
+  function escChoose(next, msg) {
+    setEsc({ ...next, msg: msg || (next.at === next.m.from && !next.results.length ? `${next.m.name}：${next.m.story}` : "") });
+    setScreen("escortChoose");
+    const help = next.help ? "" : DIFFICULTY[next.D].hint === "full" ? "跟着闪闪发光的按钮选就对啦。" : "";
+    escSay(`${msg ? msg : ""}现在在${next.at}。要坐几号线，往哪个方向呢？${help}`);
+  }
+  // 坐上 (line, dir)，开往下一站：关键站自己开，中间站自动驾驶
+  function escDrive(e) {
+    const L = lineOf(e.ride.line);
+    const i = L.stations.indexOf(e.at);
+    const to = L.stations[i + e.ride.dir];
+    // 自己开：每次上车后的第一站、到目的地那一站；其余（包括中途的换乘站）自动驾驶
+    const manual = e.fresh || to === e.m.to;
+    const trip = buildTrip(L, i, e.ride.dir, 1);
+    trip.segs = trip.segs.map((sg) => ({ ...sg, vip: null, event: null, late: false, limit: manual ? sg.limit : null }));
+    setEsc({ ...e, auto: !manual });
+    beginRun(L, trip);
+  }
+  function pickRide(ch) {
+    const j = judgeChoice(escC, esc.at, ch.line, ch.dir);
+    sfx.good();
+    escDrive({ ...esc, ride: { line: ch.line, dir: ch.dir }, fresh: true, wrong: j.ok ? null : j.why, msg: "" });
+  }
+  // 走错了：乘客发现，下车往回坐；第二次开始乘客直接把路线说出来
+  function escMistake(e, text) {
+    const mistakes = e.mistakes + 1;
+    const help = mistakes >= 2;
+    sfx.miss();
+    const plan = help ? `我来告诉你吧：${sayPlan(e.at, e.m.to)}` : "";
+    return { e: { ...e, mistakes, help, ride: null, wrong: null }, msg: `${e.m.name}说：${text}${plan}` };
+  }
+  const WRONG = {
+    dir: "哎呀，好像坐反方向了！我们下车，到对面坐回去吧。",
+    line: "咦，这条线离目的地越来越远啦！我们下车重新选吧。",
+    transfer: "糟糕，刚才那站应该下车换乘的！我们下车，坐回去吧。",
+  };
+  function escArrive(results) {
+    const r = { ...results[results.length - 1], auto: esc.auto };
+    const e = { ...esc, at: r.station, results: [...esc.results, r], fresh: false };
+    if (e.at === e.m.to) return escFinish(e);
+    if (e.wrong) {
+      const x = escMistake(e, WRONG[e.wrong]);
+      return escChoose(x.e, x.msg);
+    }
+    const L = lineOf(e.ride.line);
+    if (!L.stations[L.stations.indexOf(e.at) + e.ride.dir]) {
+      return escChoose({ ...e, ride: null }, `终点站${e.at}到了，大家都要下车。`);
+    }
+    if (isTransfer(e.at)) {
+      setEsc({ ...e, msg: "" });
+      setScreen("escortStop");
+      escSay(`${e.at}到了，这里可以换乘。继续坐，还是下车换乘？`);
+      return;
+    }
+    escDrive(e);
+  }
+  function stopContinue() {
+    const j = judgeStay(escC, esc.at, esc.ride.line, esc.ride.dir);
+    escDrive({ ...esc, wrong: j.ok ? null : j.why });
+  }
+  function stopAlight() {
+    const j = judgeOff(escC, esc.at, esc.ride.line, esc.ride.dir);
+    if (!j.ok) {
+      // 这站不用换乘：乘客拦住司机，继续坐（也算走错一次）
+      const x = escMistake(esc, "嗯？这站不用换乘哦，我们继续坐吧。");
+      setEsc({ ...x.e, ride: esc.ride, msg: x.msg });
+      escSay(x.msg);
+      return;
+    }
+    escChoose({ ...esc, ride: null, wrong: null }, "好，下车换乘！");
+  }
+  function escFinish(e) {
+    const rs = e.results;
+    const x = { delivered: true, mistakes: e.mistakes };
+    const goals = [
+      { text: "把乘客送到目的地", ok: true },
+      { text: "一次都没坐错车", ok: e.mistakes === 0 },
+      { text: "自己开的站都精准停车", ok: rs.filter((r) => !r.auto).every((r) => r.kind === "precise") },
+    ];
+    let stars = goals.filter((g) => g.ok).length, coins = 0;
+    if (e.level) {
+      const ev = evalLevel(e.level, rs, x);
+      stars = ev.stars;
+      const sv = saveLevel(e.level.id, stars, STAR_COINS);
+      coins += sv.coins;
+      if (sv.fresh.length) setFresh((f) => [...f, ...sv.fresh]);
+    }
+    const story = STORY_MISSIONS.some((m) => m.id === e.m.id) ? e.m.id : null;
+    const se = saveEscort(story, stars, e.level ? 0 : STAR_COINS);
+    coins += se.coins;
+    if (se.fresh.length) setFresh((f) => [...f, ...se.fresh]);
+    setProgress(loadProgress());
+    setEsc({ ...e, done: { stars, goals, coins, newCard: se.newCard } });
+    setScreen("escortDone");
+    sfx.win();
+    escSay(`${e.m.to}到啦！${e.m.name}说：谢谢小司机！你拿到了${stars}颗星！`);
+  }
+  function escDriveProps() {
+    const to = trip && trip.segs[0].to;
+    return {
+      auto: esc.auto,
+      badge: `${esc.m.who} ${esc.m.name} → ${esc.m.to}`,
+      nextLabel: to === esc.m.to ? "送到啦 🎉" : isTransfer(to) ? "到站了 ▶" : "继续 ▶",
+    };
+  }
+  function escNext() {
+    const e = esc;
+    if (e.level) {
+      const nl = LEVEL_LIST.find((l) => l.id === e.level.id + 1);
+      return nl ? openLevel(nl) : setScreen("levels");
+    }
+    const k = STORY_MISSIONS.findIndex((m) => m.id === e.m.id);
+    if (k >= 0 && k + 1 < STORY_MISSIONS.length) return startEscort(STORY_MISSIONS[k + 1]);
+    startEscort(randomMission(e.D));
   }
   const nextLevel = mission && mission.level && LEVEL_LIST.find((l) => l.id === mission.level.id + 1);
   const starsTotal = totalStars(progress);
@@ -308,11 +395,11 @@ export default function Home() {
               </span>
               <span className="lc-go">▶</span>
             </button>
-            <button className="mission-card puzzle-card" onClick={openPuzzle}>
-              <span className="mc-icon">🧩</span>
+            <button className="mission-card puzzle-card" onClick={() => { sfx.unlock(); setScreen("escortList"); }}>
+              <span className="mc-icon">🧭</span>
               <span className="mc-body">
-                <b>换乘谜题</b>
-                <span>看线路图找换乘站，再开两条线</span>
+                <b>换乘挑战</b>
+                <span>护送乘客去目的地 · 目的地卡片 {progress ? (progress.escortCards || []).length : 0} / 12</span>
               </span>
               <span className="lc-go">▶</span>
             </button>
@@ -374,6 +461,7 @@ export default function Home() {
             <button className="read-btn" onClick={() => { sfx.unlock(); say(HOW_TO, { interrupt: true }); }}>🔊 读给我听</button>
           </h2>
           <div className="how-cards">
+            <div className="how-card"><span className="hc-icon sig">🚦</span><b>等绿灯出发</b><span>红灯倒数时别按；绿灯一亮马上走 = 完美起步 🪙+5</span></div>
             <div className="how-card"><span className="hc-icon go">🚀</span><b>按住加速</b><span>列车出发，松开会慢慢滑行</span></div>
             <div className="how-card"><span className="hc-icon brake">✋</span><b>按住刹车</b><span>快到站时减速，看信号灯提示</span></div>
             <div className="how-card"><span className="hc-icon stop">停</span><b>对准停车牌</b><span>绿色箭头 ▼ 对准红色“停”牌</span></div>
@@ -481,10 +569,11 @@ export default function Home() {
 
       {screen === "play" && (
         <Drive key={`${runId}-${turn}`} line={line} trip={trip} player={players[turn] || "小司机"}
-          onFinish={finish} onQuit={() => setScreen(mission ? (mission.kind === "level" ? "levels" : "home") : "setup")}
+          onFinish={finish} onQuit={() => setScreen(mission ? (mission.level ? "levels" : mission.kind === "escort" ? "escortList" : "home") : "setup")}
           muted={mute} onMute={() => setMute(!mute)} skin={skinById(progress && progress.skin)}
-          startPax={mission && mission.leg === 1 ? pax(mission.legResults) : START_PASSENGERS}
-          startCombo={mission && mission.leg === 1 ? (mission.legResults[mission.legResults.length - 1].combo || 0) : 0} />
+          startPax={escRun && esc.results.length ? pax(esc.results) : START_PASSENGERS}
+          startCombo={escRun && esc.results.length ? (esc.results[esc.results.length - 1].combo || 0) : 0}
+          escort={escRun ? escDriveProps() : null} />
       )}
 
       {screen === "handover" && (
@@ -511,10 +600,6 @@ export default function Home() {
               </ul>
               {mission.outcome.gainedCoins > 0 && <p className="note">新拿到的星星奖励：🪙 +{mission.outcome.gainedCoins}</p>}
             </div>
-          )}
-          {mission && mission.puzzle && (
-            <p className="note center-note">🧩 换乘路线：{mission.puzzle.A} →（{mission.puzzle.x}号线）→ <b>{mission.puzzle.T}</b> 换乘 →（{mission.puzzle.y}号线）→ {mission.puzzle.B}
-              {mission.firstTry ? " · 一次答对！" : ""}</p>
           )}
           {pk && (() => {
             const d = beats(all[0], all[1]);
@@ -570,11 +655,6 @@ export default function Home() {
               {nextLevel && mission.outcome && mission.outcome.stars > 0 && <button className="big go" onClick={() => openLevel(nextLevel)}>下一关 ▶</button>}
               <button className="big alt" onClick={() => openLevel(mission.level)}>再试一次 🔁</button>
               <button className="big alt" onClick={() => setScreen("levels")}>关卡地图 🗺️</button>
-            </div>
-          ) : mission ? (
-            <div className="row">
-              <button className="big go" onClick={openPuzzle}>再来一题 🧩</button>
-              <button className="big alt" onClick={() => setScreen("home")}>回到首页 🏠</button>
             </div>
           ) : (
             <div className="row">
@@ -636,47 +716,164 @@ export default function Home() {
         </div>
       )}
 
-      {screen === "puzzle" && mission && mission.puzzle && (() => {
-        const pz = mission.puzzle;
-        const LX = LINES.find((l) => l.id === pz.x), LY = LINES.find((l) => l.id === pz.y);
-        return (
-          <div className="page puzzle">
-            <button className="back-btn" onClick={() => setScreen(mission.kind === "level" ? "levels" : "home")}>← 返回</button>
-            <h1 className="logo small">🧩 {mission.level ? `第 ${mission.level.id} 关 · ` : ""}换乘谜题</h1>
-            <div className="puzzle-q">
-              要从 <b className="pin start">起 {pz.A}</b>（<span className="lc-num sm" style={{ "--line": LX.color }}>{pz.x}</span> 号线）
-              去 <b className="pin end">终 {pz.B}</b>（<span className="lc-num sm" style={{ "--line": LY.color }}>{pz.y}</span> 号线），
-              要在<b>哪一站换乘</b>？
-              <button className="read-btn" onClick={() => say(`要从${pz.A}去${pz.B}，要在哪一站换乘？换乘站要同时在${pz.x}号线和${pz.y}号线上。`, { interrupt: true })}>🔊</button>
-            </div>
-            <NetMap puzzle={pz} wrong={mission.wrong} solved={!!mission.solved} onPick={(n) => !mission.solved && pickTransfer(n)} />
-            <div className="choice puzzle-opts">
-              {pz.options.map((n, i) => (
-                <button key={n} disabled={mission.wrong.includes(n) || mission.solved}
-                  className={(mission.solved && n === pz.T ? "on" : "") + (mission.wrong.includes(n) ? " wrong" : "")}
-                  onClick={() => pickTransfer(n)}>
-                  <span className="opt-no">{i + 1}</span>{n}
-                  <small>{linesAt(n).map((id) => `${id}号线`).join(" · ")}</small>
+      {screen === "escortList" && progress && (
+        <div className="page escort-list">
+          <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
+          <h1 className="logo small">🧭 换乘挑战</h1>
+          <p className="sub">乘客要去一个地方，你来当司机送他过去！自己选坐几号线、往哪个方向、在哪一站换乘。
+            <button className="read-btn" onClick={() => escSay("乘客要去一个地方，你来当司机送他过去！自己选坐几号线、往哪个方向、在哪一站换乘。每次上车后的第一站和目的地自己开，中间的站会自动驾驶。")}>🔊</button>
+          </p>
+          <h2 className="step-title">📖 故事任务 <small>{(progress.escortCards || []).length} / 12 张目的地卡片</small></h2>
+          <div className="esc-grid">
+            {STORY_MISSIONS.map((m, i) => {
+              const st = (progress.escort || {})[m.id] || 0;
+              const D = DIFFICULTY[missionLevel(m)];
+              return (
+                <button key={m.id} className={"esc-card" + (st ? " done" : "")} onClick={() => startEscort(m)}>
+                  <span className="esc-no">{i + 1}</span>
+                  <span className="esc-who">{m.who}</span>
+                  <b>{m.name}</b>
+                  <span className="esc-route">{m.from} → {m.to}</span>
+                  <span className="esc-lv">{D.stars} {D.label}</span>
+                  <span className="ln-stars">{[0, 1, 2].map((k) => <i key={k} className={k < st ? "on" : ""}>★</i>)}</span>
                 </button>
-              ))}
+              );
+            })}
+          </div>
+          <h2 className="step-title">🎲 随机任务 <small>每次都是新的乘客和目的地</small></h2>
+          <div className="choice esc-random">
+            {Object.entries(DIFFICULTY).map(([k, D]) => (
+              <button key={k} onClick={() => startEscort(randomMission(k))}>
+                <span>{D.stars}</span>{D.label}
+                <small>{k === "easy" ? "换乘 1 次 · 一路有提示" : k === "medium" ? "换乘 1 次 · 看线路图" : "换乘 2 次 · 没有提示"}</small>
+              </button>
+            ))}
+          </div>
+          {(progress.escortCards || []).length > 0 && (
+            <div className="panel">
+              <h3>🎴 我的目的地卡片</h3>
+              <div className="dest-cards">
+                {STORY_MISSIONS.filter((m) => progress.escortCards.includes(m.id)).map((m) => <span key={m.id} className="dest-card">{m.card}</span>)}
+              </div>
             </div>
-            {mission.wrong.length > 0 && !mission.solved && <p className="note center-note">💡 换乘站要同时在 {pz.x} 号线和 {pz.y} 号线上，看看哪个站下面写着这两条线。</p>}
-            {mission.solved && <p className="note center-note solved">🎉 答对啦！先坐 {pz.x} 号线到 {pz.T}，再换 {pz.y} 号线……</p>}
+          )}
+        </div>
+      )}
+
+      {screen === "escortIntro" && esc && (
+        <div className="page center escort-intro">
+          <div className="pass-card">
+            <span className="pass-who">{esc.m.who}</span>
+            <div>
+              <b>{esc.m.name}</b>
+              <p>“{esc.m.story}”</p>
+            </div>
+          </div>
+          <p className="esc-task">
+            从 <b className="pin start">起 {esc.m.from}</b> 送到 <b className="pin end">终 {esc.m.to}</b>
+            <em className="esc-lv">{DIFFICULTY[esc.D].stars} {DIFFICULTY[esc.D].label}</em>
+          </p>
+          <NetMap from={esc.m.from} to={esc.m.to} here={esc.m.from} route={escHint !== "none" ? bestRoute(esc.m.from, esc.m.to) : null} />
+          {escHint === "full" && <p className="note center-note">🗣️ {sayPlan(esc.m.from, esc.m.to)}</p>}
+          {escHint === "map" && <p className="note center-note">💡 看图：彩色粗线是推荐路线，黄色“换”是换乘站</p>}
+          {escHint === "none" && <p className="note center-note">💪 困难任务没有提示，看线路图自己想路线！</p>}
+          <ul className="goal-list">
+            <li>⭐ 把乘客送到目的地</li>
+            <li>⭐⭐ 一次都没坐错车</li>
+            <li>⭐⭐⭐ 自己开的站都精准停车</li>
+          </ul>
+          <button className="big go wide start-btn" onClick={() => escChoose(esc)}>出发！🚇</button>
+          <button className="back-btn" onClick={() => setScreen(esc.level ? "levels" : "escortList")}>← 返回</button>
+        </div>
+      )}
+
+      {screen === "escortChoose" && esc && (() => {
+        const best = bestChoice(escC, esc.at);
+        return (
+          <div className="page escort-choose">
+            <button className="back-btn" onClick={() => setScreen(esc.level ? "levels" : "escortList")}>← 放弃任务</button>
+            <div className="esc-head">
+              <span className="pass-who sm">{esc.m.who}</span>
+              <span>{esc.m.name} 要去 <b>{esc.m.to}</b>{esc.mistakes ? ` · 走错 ${esc.mistakes} 次` : ""}</span>
+            </div>
+            {esc.msg && <p className="esc-say">💬 {esc.msg}</p>}
+            <h1 className="logo small">📍 现在在 {esc.at}</h1>
+            <NetMap from={esc.m.from} to={esc.m.to} here={esc.at} route={escHint !== "none" ? bestRoute(esc.at, esc.m.to) : null} />
+            <h3 className="center">要坐哪条线、往哪个方向？
+              <button className="read-btn" onClick={() => escSay(`现在在${esc.at}，要去${esc.m.to}。要坐几号线，往哪个方向呢？`)}>🔊</button>
+            </h3>
+            <div className="ride-opts">
+              {choicesAt(esc.at).map((ch) => {
+                const L = lineOf(ch.line);
+                const nx = L.stations[L.stations.indexOf(esc.at) + ch.dir];
+                const hot = escHint === "full" && best && best.line === ch.line && best.dir === ch.dir;
+                return (
+                  <button key={ch.line + "" + ch.dir} className={"ride-btn" + (hot ? " hot" : "")} style={{ "--line": L.color }} onClick={() => pickRide(ch)}>
+                    <span className="lc-num sm">{ch.line}</span>
+                    <span className="ride-body"><b>开往 {ch.terminal}</b><small>下一站 {nx}</small></span>
+                    {hot && <span className="ride-tip">👉 推荐</span>}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         );
       })()}
 
-      {screen === "transfer" && mission && mission.puzzle && (
-        <div className="page center transfer">
-          <div className="big-emoji walk">🚶‍♂️</div>
-          <h1 className="logo small">到 {mission.puzzle.T} 啦，换乘！</h1>
-          <p className="sub">
-            <span className="lc-num sm" style={{ "--line": LINES.find((l) => l.id === mission.puzzle.x).color }}>{mission.puzzle.x}</span>
-            {" "}→{" "}
-            <span className="lc-num sm" style={{ "--line": LINES.find((l) => l.id === mission.puzzle.y).color }}>{mission.puzzle.y}</span>
-            {" "}下一程开往 <b>{mission.puzzle.B}</b>，车上已经有 {pax(mission.legResults)} 位乘客
+      {screen === "escortStop" && esc && esc.ride && (() => {
+        const stayOk = judgeStay(escC, esc.at, esc.ride.line, esc.ride.dir).ok;
+        const L = lineOf(esc.ride.line);
+        return (
+          <div className="page center escort-stop">
+            <div className="esc-head">
+              <span className="pass-who sm">{esc.m.who}</span>
+              <span>{esc.m.name} 要去 <b>{esc.m.to}</b></span>
+            </div>
+            <h1 className="logo small">🔀 {esc.at} 到了</h1>
+            <p className="sub">这一站可以换乘：{choicesAt(esc.at).filter((c) => c.line !== esc.ride.line).map((c) => c.line).filter((v, i, a) => a.indexOf(v) === i).map((id) => `${id}号线`).join("、")}</p>
+            {esc.msg && <p className="esc-say">💬 {esc.msg}</p>}
+            <NetMap from={esc.m.from} to={esc.m.to} here={esc.at} route={escHint !== "none" ? bestRoute(esc.at, esc.m.to) : null} />
+            <div className="row stop-opts">
+              <button className={"big go" + (escHint === "full" && stayOk ? " hot" : "")} style={{ "--line": L.color }} onClick={stopContinue}>
+                🚇 继续坐 {esc.ride.line} 号线<small>开往 {terminalOf(esc.ride.line, esc.ride.dir)}</small>
+              </button>
+              <button className={"big alt" + (escHint === "full" && !stayOk ? " hot" : "")} onClick={stopAlight}>
+                🚶 下车换乘<small>换别的线</small>
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {screen === "escortDone" && esc && esc.done && (
+        <div className="page center escort-done">
+          <div className="big-emoji">{esc.m.who}🎉</div>
+          <h1 className="logo small">送到 {esc.m.to} 啦！</h1>
+          <p className="esc-say">💬 {esc.m.name}：谢谢小司机！</p>
+          <div className="big-stars">
+            {[0, 1, 2].map((i) => <span key={i} className={i < esc.done.stars ? "on" : ""} style={{ animationDelay: `${i * 0.35}s` }}>★</span>)}
+          </div>
+          <ul className="goal-list">
+            {esc.done.goals.map((g, i) => <li key={i} className={g.ok ? "ok" : ""}>{g.ok ? "✅" : "⬜"} {"⭐".repeat(i + 1)} {g.text}</li>)}
+          </ul>
+          <p className="note center-note">
+            坐了 {esc.results.length} 站 · 自己开 {esc.results.filter((r) => !r.auto).length} 站 · 走错 {esc.mistakes} 次
+            {esc.done.coins > 0 && <> · 🪙 +{esc.done.coins}</>}
           </p>
-          <button className="big go wide start-btn" onClick={continueTransfer}>去坐 {mission.puzzle.y} 号线 ▶</button>
+          {esc.m.card && (
+            <div className={"dest-card big" + (esc.done.newCard ? " new" : "")}>{esc.done.newCard ? "🎴 新卡片！" : "🎴"} {esc.m.card}</div>
+          )}
+          {fresh.length > 0 && (
+            <div className="new-badges">
+              <b>🎉 解锁新成就！</b>
+              <div className="badge-row">{fresh.map((a) => <Badge key={a.id} a={a} on />)}</div>
+            </div>
+          )}
+          <div className="row">
+            <button className="big go" onClick={escNext}>{esc.level ? "下一关 ▶" : "下一个任务 ▶"}</button>
+            <button className="big alt" onClick={() => (esc.level ? openLevel(esc.level) : startEscort(esc.m))}>再送一次 🔁</button>
+            <button className="big alt" onClick={() => setScreen(esc.level ? "levels" : "escortList")}>{esc.level ? "关卡地图 🗺️" : "任务列表 📖"}</button>
+          </div>
         </div>
       )}
 

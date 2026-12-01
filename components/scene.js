@@ -408,6 +408,7 @@ function drawSceneInner(c, W, H, s, o) {
     c.fillRect(x0, ty - 0.15 * vs, x1 - x0, 0.65 * vs);
   }
 
+  drawStartSignal(c, s, X, ty, vs, bodyTop, now);
   drawTrain(c, W, H, s, { X, sc, vs, ty, bodyTop, bodyBot, wireY, line, terminal, doorsOpen, skin });
 
   // ---------- 光影：隧道灯扫过车身、车灯光束里的灰尘、铁轨反光、速度线 ----------
@@ -642,6 +643,50 @@ function rgba(hex, a) {
 }
 
 // 列车：外形由车型（o.skin，见 lib/skins.js）决定——老式、现代、超级、未来、星际
+// ---------- 出站信号机：站台末端，车头前方。红灯时上方倒计时，绿灯才能出发 ----------
+export const SIGNAL_AT = 9; // 信号机在车头前方几米
+function drawStartSignal(c, s, X, ty, vs, bodyTop, now) {
+  const x = X(SIGNAL_AT);
+  if (x < -60 || x > c.canvas.width + 60) return;
+  const red = s.sigLeft > 0;
+  const top = bodyTop - 0.2 * vs;
+  // 立柱
+  c.fillStyle = "#4b5563";
+  c.fillRect(x - 0.09 * vs, top, 0.18 * vs, ty - top);
+  c.fillStyle = "#1f2937";
+  c.fillRect(x - 0.35 * vs, ty - 0.12 * vs, 0.7 * vs, 0.12 * vs);
+  // 灯箱：上红下绿
+  const bw = 0.9 * vs, bh = 1.75 * vs, bx = x - bw / 2, by = top;
+  c.fillStyle = "#111827";
+  roundRect(c, bx, by, bw, bh, 0.22 * vs); c.fill();
+  c.strokeStyle = "#e5e7eb"; c.lineWidth = Math.max(1, 0.05 * vs); c.stroke();
+  const lamp = (cy, on, col) => {
+    c.beginPath(); c.arc(x, cy, 0.3 * vs, 0, Math.PI * 2);
+    c.fillStyle = on ? col : "#374151"; c.fill();
+    if (on) {
+      const g = c.createRadialGradient(x, cy, 0, x, cy, 1.4 * vs);
+      g.addColorStop(0, rgba(col, 0.55)); g.addColorStop(1, rgba(col, 0));
+      c.fillStyle = g; c.beginPath(); c.arc(x, cy, 1.4 * vs, 0, Math.PI * 2); c.fill();
+    }
+  };
+  lamp(by + 0.48 * vs, red, "#ef4444");
+  lamp(by + 1.27 * vs, !red, "#22c55e");
+  // 倒计时屏：只在车站里等待发车时显示
+  if (s.phase !== "ready" || s.sigLeft === undefined) return;
+  const dw = 1.5 * vs, dh = 1.05 * vs, dx = x - dw / 2, dy = by - dh - 0.18 * vs;
+  c.fillStyle = "#0b0f19";
+  roundRect(c, dx, dy, dw, dh, 0.16 * vs); c.fill();
+  c.strokeStyle = red ? "#ef4444" : "#22c55e"; c.lineWidth = Math.max(1.5, 0.07 * vs); c.stroke();
+  const pulse = red ? 1 : 0.75 + 0.25 * Math.sin(now / 120);
+  c.globalAlpha = pulse;
+  c.fillStyle = red ? "#f87171" : "#4ade80";
+  c.font = `900 ${Math.round(0.85 * vs)}px "ZCOOL KuaiLe", system-ui, sans-serif`;
+  c.textAlign = "center"; c.textBaseline = "middle";
+  T(c, red ? String(Math.ceil(s.sigLeft)) : "GO", x, dy + dh / 2 + 0.04 * vs);
+  c.globalAlpha = 1;
+  c.textBaseline = "alphabetic";
+}
+
 function drawTrain(c, W, H, s, o) {
   const { X, sc, vs, ty, wireY, line, terminal, doorsOpen } = o;
   const sk = o.skin || { body: ["#fbfcfd", "#e3e8ee", "#c9d0da", "#aeb6c2"], stripe: null, roof: "#9aa3b1", nose: 1.6, tip: 0.62, windows: "separate", wheels: "bogie", panto: "arm", led: "orange", ac: true };
