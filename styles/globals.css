@@ -601,3 +601,8 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .auto-banner { font-size: 22px; font-weight: 900; color: #fff; background: linear-gradient(135deg, #2563eb, #7c3aed); padding: 14px 26px; border-radius: 22px;
   display: flex; flex-direction: column; align-items: center; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
 .auto-banner small { font-size: 14px; font-weight: 700; opacity: .9; }
+
+/* ---------- 出站信号倒计时 ---------- */
+.hc-icon.sig { background: #111827; }
+.pedal.go.wait { background: radial-gradient(circle at 40% 35%, #9ca3af, #4b5563 70%); box-shadow: 0 8px 0 #1f2937, 0 10px 20px rgba(0,0,0,.4); }
+.pedal.go.wait .pedal-icon { font-size: 44px; font-weight: 900; color: #fecaca; text-shadow: 0 0 12px #ef4444; }

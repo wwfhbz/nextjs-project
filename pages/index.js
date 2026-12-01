@@ -33,7 +33,7 @@ function saveScore(id, entry) {
   return b;
 }
 // 首页“读给我听”：给还不认字的小朋友
-const HOW_TO = "怎么开地铁？按住绿色的加速按钮，列车就出发。快到站的时候，按住红色的刹车按钮，" +
+const HOW_TO = "怎么开地铁？先看前面的信号灯：红灯上面有数字在倒数，要等一等，不能按加速。变成绿灯以后，马上按住绿色的加速按钮，列车就出发，绿灯一亮就走是完美起步，能多拿金币。快到站的时候，按住红色的刹车按钮，" +
   "让车头的绿色小箭头对准红色的停车牌。停稳以后车门会自动打开，" +
   "乘客上完了再按橙色的关门按钮。如果有乘客跑过来，先等一等他。路上听到提示，就按中间黄色的按钮。" +
   "停得越准，上车的乘客越多，车上乘客最多的小司机获胜！";
@@ -461,6 +461,7 @@ export default function Home() {
             <button className="read-btn" onClick={() => { sfx.unlock(); say(HOW_TO, { interrupt: true }); }}>🔊 读给我听</button>
           </h2>
           <div className="how-cards">
+            <div className="how-card"><span className="hc-icon sig">🚦</span><b>等绿灯出发</b><span>红灯倒数时别按；绿灯一亮马上走 = 完美起步 🪙+5</span></div>
             <div className="how-card"><span className="hc-icon go">🚀</span><b>按住加速</b><span>列车出发，松开会慢慢滑行</span></div>
             <div className="how-card"><span className="hc-icon brake">✋</span><b>按住刹车</b><span>快到站时减速，看信号灯提示</span></div>
             <div className="how-card"><span className="hc-icon stop">停</span><b>对准停车牌</b><span>绿色箭头 ▼ 对准红色“停”牌</span></div>

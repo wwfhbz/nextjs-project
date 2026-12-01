@@ -11,6 +11,10 @@ const DRAG = 0.12; // 滑行时的阻力
 // 乘客规则在 lib/rules.js（和排行榜服务器共用）
 export { START_PASSENGERS, RULES };
 const EVENT_TIME = 6; // 小事件要在几秒内处理
+// 出站信号机：红灯倒计时 3–5 秒（按区间算，每日挑战大家一样），绿灯后 1.5 秒内起步 = 完美起步
+export const PERFECT_START = 1.5;
+export const START_COINS = 5;
+const sigSeconds = (seg) => { let h = 7; for (const ch of seg.from + seg.to) h = (h * 31 + ch.charCodeAt(0)) % 9973; return 3 + (h % 3); };
 const EVENTS = {
   intercom: { icon: "📢", btn: "广播安抚", zh: "3 号车厢有乘客按下了紧急呼叫！请司机马上广播安抚乘客。",
     say: "有乘客按了紧急呼叫！快按中间黄色的广播按钮！", ok: "广播好了，乘客安心了！", fail: "没来得及广播，乘客有点害怕……" },
@@ -129,6 +133,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
       warnAt: 0, hudAt: 0, tip: "", load: onboard, boarded: false, called: false, ff: false, boardAnim: 0,
       pending: null, late: null, lateWill: false,
       ev: null, evStarted: false, evResult: null, work: null, alert: null, said: new Set(), readyAt: performance.now(), maxV: 0,
+      // 出站信号：sigLeft 红灯还剩几秒（自动驾驶不等）；greenAt 变绿的时刻；jumped 红灯时按了加速；start 起步结果
+      sigLeft: auto ? 0 : sigSeconds(seg), greenAt: auto ? performance.now() : 0, jumped: false, start: auto ? null : "ok",
     };
     setEvt(null);
     setPhase("ready");
@@ -143,13 +149,22 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
       announce({ zh: `自动驾驶中，下一站${seg.to}`, en: null });
       return;
     }
-    // 语音顺序：先告诉小朋友怎么做，再播报站点信息
-    say(segIdx === 0 ? "小司机，按住右边绿色的加速按钮，出发啦！" : "按住绿色的加速按钮，发车！", { interrupt: true });
+    // 语音顺序：先告诉小朋友怎么做（等红灯），绿灯亮了再说“出发”和报站
+    say(segIdx === 0 && !escort ? "前面的信号灯是红灯，先等一等！看上面的数字倒数，变成绿灯再按住绿色的加速按钮出发。" : "红灯，等一等，绿灯亮了再出发！", { interrupt: true });
     g.current.said.add("go");
-    // 有特殊乘客：先说他的要求，再报站
+    // 有特殊乘客：先说他的要求
     if (seg.vip) say(VIPS[seg.vip].say);
-    announce(departCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), segIdx % 2 === 1), { queue: true });
+    setBanner({ zh: `出站信号红灯，请等待发车。下一站 ${seg.to}`, en: null });
   }, [segIdx]);
+
+  // 绿灯：提示出发，再播报下一站
+  function green() {
+    const s = g.current;
+    s.greenAt = performance.now();
+    sfx.go();
+    say(s.jumped ? "绿灯了，现在可以走啦！" : "绿灯！按住加速，出发！", { interrupt: true });
+    announce(departCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), segIdx % 2 === 1), { queue: true });
+  }
 
   // 第 1 步：列车停稳（或冲过站）——先算停车准度
   function arrive(missed) {
@@ -172,6 +187,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
       station: seg.to, err, precision, bonus, penalty, total, stars, title, missed, time: s.t, kind,
       wrongDoor: false, lateBonus: false, event: s.evResult, eventType: seg.event && seg.event.type,
       maxKmh: Math.round(s.maxV * 3.6), vip: seg.vip || null, lateHad: !!seg.late && !missed, line: line.id,
+      start: s.start,
     };
     if (missed) {
       sfx.miss();
@@ -240,7 +256,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     const out = auto ? { alight: 0, board: 0, onboard: before, combo, mult: 1 } : stopOutcome(before, combo, p);
     // 特殊乘客：做到了送感谢卡和金币（不影响乘客人数，所以不影响排行榜）
     const vipOk = !!(p.vip && VIPS[p.vip].check({ ...p, bonus: p.bonus }));
-    const r = { ...p, before, ...out, vipOk, coins: out.board + (vipOk ? VIP_COINS : 0) };
+    const r = { ...p, before, ...out, vipOk, coins: out.board + (vipOk ? VIP_COINS : 0) + (p.start === "perfect" ? START_COINS : 0) };
     s.load = r.onboard;
     results.current.push(r);
     s.phase = "done";
@@ -252,6 +268,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     // 读出这一站的结果
     const parts = [p.missed ? "冲过站啦" : p.title.replace(/！/g, ""), `上来${out.board}位乘客`];
     if (out.mult > 1) parts.push(`连击${out.combo}`);
+    if (p.start === "perfect") parts.push("完美起步");
     if (p.vip) parts.push(vipOk ? VIPS[p.vip].thanks.replace(/^[^：]*：/, `${VIPS[p.vip].name.replace(/（.*）/, "")}说，`) : `没做到${VIPS[p.vip].name.replace(/（.*）/, "")}的要求，下次加油`);
     parts.push(escort ? "按绿色按钮继续" : segIdx === trip.segs.length - 1 ? "按绿色按钮看成绩" : "按绿色按钮发车");
     say(parts.join("，") + "。");
@@ -263,7 +280,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     else setSegIdx(segIdx + 1);
   }
   const act = useRef({});
-  act.current = { arrive, closeDoor, finalize, next, handleEvent };
+  act.current = { arrive, closeDoor, finalize, next, handleEvent, green };
 
   // 键盘操作
   useEffect(() => {
@@ -326,8 +343,30 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         inp.brk = brake && s.v > 0;
       }
       if (auto && s.phase === "open" && s.canClose) act.current.closeDoor();
-      if (s.phase === "ready" && inp.acc) { s.phase = "run"; setPhase("run"); }
-      if (!auto && s.phase === "ready" && now - s.readyAt > 9000) voice("nudge", "按住右边绿色的加速按钮，列车就出发啦！");
+      // 出站信号倒计时：红灯时不能走（按了加速列车也不动，算抢跑）
+      if (s.phase === "ready" && s.sigLeft > 0) {
+        const before = Math.ceil(s.sigLeft);
+        s.sigLeft -= dt;
+        if (s.sigLeft <= 0) { s.sigLeft = 0; act.current.green(); }
+        else if (Math.ceil(s.sigLeft) < before) sfx.tick();
+        if (inp.acc && !s.jumped) {
+          s.jumped = true;
+          s.start = "jump";
+          sfx.warn();
+          s.alert = { text: "🚦 红灯不能走！等绿灯", kind: "bad", until: now + 2500 };
+          say("红灯不能走！松开加速，等绿灯亮了再出发！", { interrupt: true });
+        }
+      }
+      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc) {
+        // 起步：绿灯后 1.5 秒内、没抢跑 = 完美起步
+        if (!s.jumped && !auto && (now - s.greenAt) / 1000 <= PERFECT_START) {
+          s.start = "perfect";
+          s.alert = { text: `⚡ 完美起步！🪙 +${START_COINS}`, kind: "ok", until: now + 2200 };
+          sfx.good();
+        }
+      }
+      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc) { s.phase = "run"; setPhase("run"); }
+      if (!auto && s.phase === "ready" && s.sigLeft <= 0 && now - s.greenAt > 7000) voice("nudge", "按住右边绿色的加速按钮，列车就出发啦！");
       // 第一站快到时，教一下怎么看对准条
       if (!escort && s.phase === "run" && segIdx === 0 && seg.len - s.x < 60) voice("aim", "看上面的长条，让小圆点停在绿色里面，就是停准啦！");
       if (s.phase === "run" || s.phase === "missed") {
@@ -467,7 +506,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         else if (s.work && s.x > s.work.from - 200 && s.x < s.work.to) alert = { text: "🚧 施工区，限速 40", kind: "warn" };
         setHud({
           kmh: Math.round(s.v * 3.6), dist: Math.max(0, Math.round(toStation)), hint,
-          tip: auto ? (s.phase === "ready" ? "自动发车…" : "") : s.phase === "ready" ? "按住【加速】发车！" : s.tip, limit, ff: s.ff,
+          tip: auto ? (s.phase === "ready" ? "自动发车…" : "") : s.phase === "ready" ? (s.sigLeft > 0 ? `🔴 红灯 ${Math.ceil(s.sigLeft)} 秒，等一等…` : "🟢 绿灯！按住【加速】出发！") : s.tip,
+          sig: s.phase === "ready" ? Math.ceil(s.sigLeft) : null, limit, ff: s.ff,
           over: over && s.x > lim.from,
           off: Math.abs(toStation) < 60 ? -toStation : null,
           alert, evLeft: s.ev ? s.ev.left : 0,
@@ -521,8 +561,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
   });
 
   const last = segIdx === trip.segs.length - 1;
-  const lamp = phase === "run" ? hud.hint : phase === "ready" ? "go" : null;
-  const lampText = { go: "加速前进", slow: "准备减速", brake: "快刹车！" }[lamp] || "停稳了";
+  const lamp = phase === "run" ? hud.hint : phase === "ready" ? (hud.sig > 0 ? "brake" : "go") : null;
+  const lampText = phase === "ready" ? (hud.sig > 0 ? `红灯 ${hud.sig}` : "绿灯出发") : { go: "加速前进", slow: "准备减速", brake: "快刹车！" }[lamp] || "停稳了";
 
   const prog = Math.max(0, Math.min(100, 100 - (hud.dist / seg.len) * 100));
   const doorPhase = phase === "open" || phase === "closing";
@@ -671,8 +711,10 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
                   : <span>没做到：{VIPS[card.vip].name}要“{VIPS[card.vip].need}”</span>}
               </div>
             )}
-            {(card.mult > 1 || card.lateBonus || card.event) && (
+            {(card.mult > 1 || card.lateBonus || card.event || card.start === "perfect" || card.start === "jump") && (
               <div className="pax-extra">
+                {card.start === "perfect" && <span className="good">⚡ 完美起步 🪙 +{START_COINS}</span>}
+                {card.start === "jump" && <span className="bad">🚦 红灯抢跑，没有起步奖励</span>}
                 {card.mult > 1 && <span className="hot">🔥 连击 {card.combo}：上车 ×{card.mult}</span>}
                 {card.lateBonus && <span className="good">🏃 等到迟到乘客 +{LATE_BONUS}</span>}
                 {card.event === "ok" && <span className="good">{EVENTS[card.eventType].icon} 事件处理好 +{EVENT_BONUS}</span>}
@@ -725,10 +767,10 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
               </>
             )}
           </div>
-          <button className="pedal go" {...hold("acc")}>
-            <span className="pedal-icon">🚀</span>
-            <span className="pedal-text">加速</span>
-            <small>按住前进</small>
+          <button className={"pedal go" + (phase === "ready" && hud.sig > 0 ? " wait" : "")} {...hold("acc")}>
+            <span className="pedal-icon">{phase === "ready" && hud.sig > 0 ? hud.sig : "🚀"}</span>
+            <span className="pedal-text">{phase === "ready" && hud.sig > 0 ? "等绿灯" : "加速"}</span>
+            <small>{phase === "ready" && hud.sig > 0 ? "红灯别按" : "按住前进"}</small>
           </button>
         </div>
       )}
