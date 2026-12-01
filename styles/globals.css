@@ -606,3 +606,18 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .hc-icon.sig { background: #111827; }
 .pedal.go.wait { background: radial-gradient(circle at 40% 35%, #9ca3af, #4b5563 70%); box-shadow: 0 8px 0 #1f2937, 0 10px 20px rgba(0,0,0,.4); }
 .pedal.go.wait .pedal-icon { font-size: 44px; font-weight: 900; color: #fecaca; text-shadow: 0 0 12px #ef4444; }
+
+/* ---------- 设置：播报声音 ---------- */
+.settings-btn { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
+.settings-box { text-align: left; color: var(--ink); width: min(520px, 100%); }
+.settings-box h2 { margin: 4px 0 6px; text-align: center; }
+.settings-box h3 { margin: 10px 0 8px; }
+.voice-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.voice-opt { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 12px 8px; border-radius: 18px; background: #f1f5fb;
+  border: 3px solid transparent; cursor: pointer; text-align: center; }
+.voice-opt.on { background: #fff7d1; border-color: var(--yellow); box-shadow: 0 4px 0 #e0b100; }
+.voice-opt b { font-size: 17px; }
+.voice-opt small { color: var(--ink2); font-size: 13px; }
+.vo-icon { font-size: 42px; line-height: 1.1; }
+.vo-state { font-size: 13px; font-weight: 800; color: #b45309; }
+.voice-opt .read-btn { margin-top: 4px; }

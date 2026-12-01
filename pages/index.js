@@ -2,7 +2,7 @@ import Head from "next/head";
 import { useEffect, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
-import { say, setMuted, sfx } from "../lib/sound";
+import { VOICE_PROFILES, getVoiceProfile, onVoicesReady, preview, say, setMuted, setVoiceProfile, sfx, voiceInfo } from "../lib/sound";
 import { ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
@@ -76,6 +76,19 @@ export default function Home() {
   const [runId, setRunId] = useState(0);
   // 换乘挑战进行中的状态（见下面“换乘挑战”）
   const [esc, setEsc] = useState(null);
+  // 设置：播报声音
+  const [showSettings, setShowSettings] = useState(false);
+  const [voice, setVoice] = useState("mandarin");
+  const [vInfo, setVInfo] = useState({ name: null, exact: false });
+  useEffect(() => setVoice(getVoiceProfile()), []);
+  useEffect(() => (showSettings ? onVoicesReady(() => setVInfo(voiceInfo())) : undefined), [showSettings, voice]);
+  function chooseVoice(p) {
+    sfx.unlock();
+    setVoiceProfile(p);
+    setVoice(p);
+    setVInfo(voiceInfo());
+    preview(p);
+  }
 
   useEffect(() => {
     setBoard(loadBoard());
@@ -377,6 +390,37 @@ export default function Home() {
       </Head>
 
       {screen !== "play" && <button className="mute" onClick={() => setMute(!mute)} aria-label={mute ? "打开声音" : "关闭声音"}>{mute ? "🔇" : "🔊"}</button>}
+      {screen !== "play" && <button className="mute settings-btn" onClick={() => setShowSettings(true)} aria-label="设置">⚙️</button>}
+
+      {showSettings && (
+        <div className="poster-mask" onClick={() => setShowSettings(false)}>
+          <div className="poster-box settings-box" onClick={(e) => e.stopPropagation()}>
+            <h2>⚙️ 设置</h2>
+            <h3>🎙️ 播报声音</h3>
+            <div className="voice-opts">
+              {Object.entries(VOICE_PROFILES).map(([id, v]) => (
+                <div key={id} className={"voice-opt" + (voice === id ? " on" : "")} onClick={() => chooseVoice(id)}>
+                  <span className="vo-icon">{v.icon}</span>
+                  <b>{v.label}</b>
+                  <small>{v.desc}</small>
+                  <span className="vo-state">{voice === id ? "✔ 正在用" : "点我换"}</span>
+                  <button className="read-btn" onClick={(e) => { e.stopPropagation(); sfx.unlock(); preview(id); }}>🔊 试听</button>
+                </div>
+              ))}
+            </div>
+            <p className="note">
+              {vInfo.name ? <>这台设备用的是：<b>{vInfo.name}</b></> : "这台设备还没加载好语音，稍等一下再试听"}
+              {vInfo.name && !vInfo.exact && (voice === "sichuan"
+                ? <><br />😅 这台设备没有四川话语音，现在用{vInfo.male ? "普通话男声" : "压低音调的普通话"}代替，提示语换成了四川话的说法。电脑上用 Edge 浏览器能听到真正的四川话。</>
+                : <><br />这台设备没有普通话女声，用自带的普通话声音代替。</>)}
+            </p>
+            <div className="row">
+              <button className="big alt" onClick={() => setMute(!mute)}>{mute ? "🔇 声音已关" : "🔊 声音已开"}</button>
+              <button className="big go" onClick={() => setShowSettings(false)}>好了 ✔</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {screen === "home" && (
         <div className="page home">
