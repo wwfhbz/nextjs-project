@@ -474,7 +474,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
     const draw = () => {
       const s = g.current;
-      drawScene(c, W, H, s, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: seg.door === "左" });
+      drawScene(c, W, H, s, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0 });
     };
 
     const frame = (now) => {

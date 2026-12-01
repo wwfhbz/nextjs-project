@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
 import { say, setMuted, sfx } from "../lib/sound";
-import { ACHIEVEMENTS, addPuzzleSolved, dailyPlan, equipSkin, evolve, loadProgress, recordTrip, saveLevel, todayKey, totalStars } from "../lib/progress";
+import { ACHIEVEMENTS, addPuzzleSolved, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate, WRONG_DOOR_PENALTY } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
@@ -106,14 +106,17 @@ export default function Home() {
       setTrip(buildTrip(daily.line, daily.startIndex, daily.dir, daily.stops));
     } else {
       const n = line.stations.length;
-      let dir = Math.random() < 0.5 ? 1 : -1;
-      let first = Math.floor(Math.random() * (n - stops));
       // 测试用：?route=线路.方向.起点 指定区间，例如 ?route=4.-1.5
       const pin = typeof location !== "undefined" && new URLSearchParams(location.search).get("route");
       const m = pin && /^(\d+)\.(-?1)\.(\d+)$/.exec(pin);
-      if (m && +m[1] === line.id && +m[3] < n - stops) { dir = +m[2]; first = +m[3]; }
-      const startIndex = dir > 0 ? first : first + stops;
-      setTrip(buildTrip(line, startIndex, dir, stops));
+      if (m && +m[1] === line.id && +m[3] < n - stops) {
+        const dir = +m[2], first = +m[3];
+        setTrip(buildTrip(line, dir > 0 ? first : first + stops, dir, stops));
+      } else {
+        // 自由模式：接着上次停下的站、同一个方向往下开；开到终点站就掉头往回开
+        const leg = nextLeg(line, loadProgress().linePos[line.id], stops);
+        setTrip(buildTrip(line, leg.startIndex, leg.dir, leg.stops));
+      }
     }
     setFresh([]);
     setMyRanks({});
@@ -126,6 +129,7 @@ export default function Home() {
     if (mission) return finishMission(results);
     const list = [...all, results];
     setAll(list);
+    if (!daily && trip && trip.endIndex != null) saveLinePos(line.id, trip.endIndex, trip.dir); // 下一趟从这里接着开
     const got = recordTrip(line, trip, results, daily && daily.key, players[turn] || "小司机");
     if (got.length) setFresh((f) => [...f, ...got]);
     setProgress(loadProgress());
@@ -418,6 +422,19 @@ export default function Home() {
               <button className={!pk ? "on" : ""} onClick={() => setPk(false)}><span>🧑‍✈️</span>一个人挑战</button>
               <button className={pk ? "on" : ""} onClick={() => setPk(true)}><span>⚔️</span>两个人比赛</button>
             </div>
+            {!daily && progress && (() => {
+              const pos = progress.linePos && progress.linePos[line.id];
+              const leg = nextLeg(line, pos, stops);
+              const end = line.stations[leg.dir > 0 ? line.stations.length - 1 : 0];
+              return (
+                <div className="daily-note continue-note">
+                  🚇 {pos ? "接着上次开：" : "从起点站出发："}从 <b>{line.stations[leg.startIndex]}</b> 出发，开往 <b>{end}</b> 方向，
+                  {leg.stops < stops ? `离终点站只剩 ${leg.stops} 站` : `开 ${leg.stops} 站`}
+                  {leg.turned && <span>上次已经开到终点站，这次掉头往回开。</span>}
+                  {pos && <button className="reset-pos" onClick={() => setProgress(clearLinePos(line.id))}>从头开始</button>}
+                </div>
+              );
+            })()}
             {daily ? (
               <div className="daily-note">
                 📅 今日挑战（{daily.key}）：

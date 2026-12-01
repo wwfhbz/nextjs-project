@@ -563,3 +563,6 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .vip-big { font-size: 40px; }
 .vip-card small { font-size: 12px; line-height: 1.4; }
 .vip-count { font-size: 12px; font-weight: 900; background: #fff; border-radius: 99px; padding: 2px 8px; color: #b45309; }
+.continue-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.continue-note span { flex-basis: 100%; }
+.reset-pos { margin-left: auto; background: #fff; border: 2px solid #cbd5e1; border-radius: 99px; padding: 4px 12px; font-size: 14px; font-weight: bold; }
