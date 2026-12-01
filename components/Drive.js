@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LEVELS, transfersAt } from "../lib/lines";
 import { say, sfx, speak } from "../lib/sound";
-import { drawScene } from "./scene";
+import { drawScene, STATION_AHEAD } from "./scene";
 import { START_PASSENGERS, RULES, stopOutcome, WRONG_DOOR_PENALTY, LATE_BONUS, EVENT_BONUS, EVENT_PENALTY } from "../lib/rules";
 
 const ACC = 2.4; // 加速 m/s²
@@ -351,7 +351,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           }
         }
         // 快进：限速区、施工区、小事件附近都不快进
-        s.ff = s.phase === "run" && seg.len - s.x > FF_UNTIL &&
+        // 出站前不快进：让小朋友看清列车驶出车站
+        s.ff = s.phase === "run" && seg.len - s.x > FF_UNTIL && s.x > STATION_AHEAD + 10 &&
           !(lim0 && s.x > lim0.from - 250 && s.x < lim0.to) &&
           !s.ev &&
           !(zone && s.x > zone.from - 250 && s.x < zone.to) &&

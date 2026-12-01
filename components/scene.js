@@ -8,6 +8,9 @@ export const CAR_LEN = 19.6; // 每节车长（米）
 export const CARS = 6; // 合肥地铁 6 节编组
 export const TRAIN_LEN = CAR_LEN * CARS;
 export const PLATFORM_LEN = 124; // 站台长度（米）
+// 站厅（墙、吊顶、壁画）比站台长：车头前面还有一段，发车后要开一会儿才进隧道
+export const STATION_AHEAD = 70;
+const STATION_BEHIND = 16;
 const DOOR_POS = [0.14, 0.38, 0.62, 0.86]; // 每节车 4 对车门（中心位置占车长比例）
 const DOOR_W = 1.4; // 车门宽（米）
 
@@ -102,78 +105,181 @@ function drawSceneInner(c, W, H, s, o) {
   const bodyBot = ty - 0.95 * vs; // 车体底部（地板）
   const bodyTop = bodyBot - 2.95 * vs; // 车顶
   const wireY = bodyTop - 0.85 * vs; // 接触网
+  const now = typeof performance !== "undefined" ? performance.now() : 0;
   const atStation = [0, seg.len].map((mark) => {
     const a = X(mark - PLATFORM_LEN), b = X(mark + 4);
-    return { mark, a, b, on: b > 0 && a < W, name: mark === 0 ? seg.from : seg.to };
+    const wa = X(mark - PLATFORM_LEN - STATION_BEHIND), wb = X(mark + STATION_AHEAD);
+    return { mark, a, b, wa, wb, on: b > 0 && a < W, onWall: wb > 0 && wa < W, name: mark === 0 ? seg.from : seg.to };
   });
+  // 车头在不在站厅里（在隧道里才画速度线、车身反光）
+  const inStation = [0, seg.len].some((mark) => s.x > mark - PLATFORM_LEN - STATION_BEHIND && s.x - TRAIN_LEN < mark + STATION_AHEAD);
 
-  // ---------- 隧道背景 ----------
+  // ---------- 隧道 ----------
   const bg = c.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#1c2130");
-  bg.addColorStop(0.55, "#2a3142");
-  bg.addColorStop(1, "#151924");
+  bg.addColorStop(0, "#151a26");
+  bg.addColorStop(0.45, "#2a3142");
+  bg.addColorStop(0.8, "#232a39");
+  bg.addColorStop(1, "#11151e");
   c.fillStyle = bg;
   c.fillRect(0, 0, W, H);
-  // 管片接缝
-  c.strokeStyle = "rgba(255,255,255,.05)";
-  c.lineWidth = 2;
-  const ring = 1.5 * sc * 4;
-  for (let px = -((s.x * sc) % ring); px < W; px += ring) {
-    c.beginPath(); c.moveTo(px, 0); c.lineTo(px, ty); c.stroke();
+  // 管片环：每环 1.5 米，交替深浅，像真的盾构隧道
+  const ringW = 1.5 * sc;
+  const ring0 = Math.floor((s.x + (0 - headX) / sc) / 1.5);
+  for (let k = ring0; ; k++) {
+    const px = X(k * 1.5);
+    if (px > W) break;
+    c.fillStyle = k % 2 ? "rgba(255,255,255,.025)" : "rgba(0,0,0,.05)";
+    c.fillRect(px, 0, ringW, ty);
+    c.fillStyle = "rgba(0,0,0,.28)";
+    c.fillRect(px, 0, 1.5, ty);
   }
-  // 电缆支架
-  for (let k = 0; k < 3; k++) {
-    const y = bodyTop + (0.6 + k * 0.45) * vs;
-    c.fillStyle = k === 1 ? "#4a5163" : "#3b4152";
-    c.fillRect(0, y, W, Math.max(2, vs * 0.07));
-  }
-  // 隧道灯
+  // 拱顶的明暗：上面暗、中间亮一点
+  const arch = c.createLinearGradient(0, 0, 0, H * 0.35);
+  arch.addColorStop(0, "rgba(0,0,0,.55)");
+  arch.addColorStop(1, "rgba(0,0,0,0)");
+  c.fillStyle = arch;
+  c.fillRect(0, 0, W, H * 0.35);
+  // 电缆托架 + 彩色电缆（每 3 米一个支架，电缆在支架之间微微下垂）
+  const trays = [bodyTop + 0.55 * vs, bodyTop + 1.0 * vs, bodyTop + 1.45 * vs];
+  const cableCols = ["#b91c1c", "#ca8a04", "#111827", "#1d4ed8"];
+  const br0 = Math.floor((s.x + (0 - headX) / sc) / 3) - 1;
+  trays.forEach((y, ti) => {
+    for (let k = br0; ; k++) {
+      const x0 = X(k * 3), x1 = X(k * 3 + 3);
+      if (x0 > W) break;
+      c.fillStyle = "#4b5263";
+      c.fillRect(x0 - 1.5, y - 0.12 * vs, 3, 0.3 * vs);
+      for (let j = 0; j < 2; j++) {
+        c.strokeStyle = cableCols[(ti * 2 + j) % cableCols.length];
+        c.lineWidth = Math.max(1.5, 0.05 * vs);
+        c.beginPath();
+        c.moveTo(x0, y + j * 0.07 * vs);
+        c.quadraticCurveTo((x0 + x1) / 2, y + j * 0.07 * vs + 0.12 * vs, x1, y + j * 0.07 * vs);
+        c.stroke();
+      }
+    }
+  });
+  // 隧道灯（顶部），灯光照在墙上
   const lampGap = 12 * sc;
   for (let px = -((s.x * sc) % lampGap); px < W + lampGap; px += lampGap) {
-    const g = c.createRadialGradient(px, wireY - 0.5 * vs, 0, px, wireY - 0.5 * vs, vs * 1.6);
-    g.addColorStop(0, "rgba(255,236,170,.45)");
+    const g = c.createRadialGradient(px, wireY - 0.5 * vs, 0, px, wireY - 0.5 * vs, vs * 2.2);
+    g.addColorStop(0, "rgba(255,236,170,.42)");
     g.addColorStop(1, "rgba(255,236,170,0)");
     c.fillStyle = g;
-    c.fillRect(px - vs * 1.6, wireY - 2.1 * vs, vs * 3.2, vs * 3.2);
+    c.fillRect(px - vs * 2.2, wireY - 2.7 * vs, vs * 4.4, vs * 4.4);
     c.fillStyle = "#fff3c4";
     c.fillRect(px - vs * 0.35, wireY - 0.6 * vs, vs * 0.7, Math.max(2, vs * 0.12));
   }
+  // 隧道设施：安全出口（绿）、消防箱（红）、公里标（白）——按里程摆放
+  const m0 = Math.floor((s.x + (0 - headX) / sc) / 10) * 10;
+  for (let m = m0; X(m) < W + 60; m += 10) {
+    const px = X(m);
+    if (m % 60 === 30) { // 安全出口：绿色小人往外跑
+      const w = Math.max(30, 1.6 * sc), hh = w * 0.5, y = bodyTop + 1.9 * vs;
+      c.fillStyle = "#16a34a"; roundRect(c, px - w / 2, y, w, hh, 4); c.fill();
+      c.strokeStyle = "#fff"; c.lineWidth = Math.max(1.5, hh * 0.09); c.lineCap = "round";
+      const fx = px - w * 0.18, fy = y + hh * 0.5;
+      c.beginPath(); c.arc(fx + hh * 0.08, fy - hh * 0.28, hh * 0.09, 0, 7); c.stroke();
+      c.beginPath(); c.moveTo(fx, fy - hh * 0.15); c.lineTo(fx - hh * 0.05, fy + hh * 0.1); c.lineTo(fx - hh * 0.2, fy + hh * 0.3);
+      c.moveTo(fx - hh * 0.05, fy + hh * 0.1); c.lineTo(fx + hh * 0.12, fy + hh * 0.3);
+      c.moveTo(fx - hh * 0.15, fy - hh * 0.05); c.lineTo(fx + hh * 0.15, fy - hh * 0.08); c.stroke();
+      c.beginPath(); c.moveTo(px + w * 0.08, fy); c.lineTo(px + w * 0.38, fy); c.moveTo(px + w * 0.28, fy - hh * 0.15); c.lineTo(px + w * 0.38, fy); c.lineTo(px + w * 0.28, fy + hh * 0.15); c.stroke();
+      c.lineCap = "butt";
+      const gl = c.createRadialGradient(px, y + hh / 2, 0, px, y + hh / 2, w);
+      gl.addColorStop(0, "rgba(34,197,94,.25)"); gl.addColorStop(1, "rgba(34,197,94,0)");
+      c.fillStyle = gl; c.fillRect(px - w, y + hh / 2 - w, w * 2, w * 2);
+    } else if (m % 50 === 0) { // 消防箱
+      const w = Math.max(14, 0.7 * sc), y = bodyTop + 2.1 * vs;
+      c.fillStyle = "#dc2626"; roundRect(c, px - w / 2, y, w, w * 1.3, 2); c.fill();
+      c.fillStyle = "rgba(255,255,255,.8)"; c.fillRect(px - w * 0.3, y + w * 0.25, w * 0.6, w * 0.12);
+    } else if (m % 100 === 70) { // 公里标
+      const fsz = clamp(vs * 0.28, 9, 14), y = bodyTop + 0.2 * vs;
+      c.fillStyle = "#f8fafc"; roundRect(c, px - fsz * 2.6, y, fsz * 5.2, fsz * 1.5, 3); c.fill();
+      c.fillStyle = "#111827"; c.font = `bold ${fsz}px sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
+      const mm = Math.max(0, Math.round(m));
+      T(c, `K${Math.floor(mm / 1000)}+${String(mm % 1000).padStart(3, "0")}`, px, y + fsz * 0.78);
+    }
+  }
 
-  // ---------- 车站（轨行区对面的墙：站名牌、广告灯箱） ----------
-  atStation.forEach(({ mark, a, b, on, name }) => {
-    if (!on) return;
-    const top = 0;
-    // 墙的下半截（大多被列车挡住）
+  // ---------- 车站：站厅比站台长，车头前面还要开一段才出站 ----------
+  atStation.forEach(({ mark, wa, wb, onWall, name }) => {
+    if (!onWall) return;
+    const top = 0, ceil = H * 0.075;
     const g = c.createLinearGradient(0, top, 0, ty);
     g.addColorStop(0, "#f7f9fc");
     g.addColorStop(1, "#dfe6ef");
     c.fillStyle = g;
-    c.fillRect(a, top, b - a, ty - top);
+    c.fillRect(wa, top, wb - wa, ty - top);
     // 当地特色壁画（站台墙上半部分）
-    const R = { a, b, top: H * 0.07, bot: bodyTop - 0.25 * vs };
+    const R = { a: wa, b: wb, top: ceil, bot: bodyTop - 0.25 * vs };
     if (R.bot - R.top > 20) {
-      drawMural(c, themeFor(name), variantFor(name), R, X, (x) => s.x + (x - headX) / sc, mark, PLATFORM_LEN,
-        sc, (typeof performance !== "undefined" ? performance.now() : 0) / 1000);
+      drawMural(c, themeFor(name), variantFor(name), R, X, (x) => s.x + (x - headX) / sc, mark + STATION_AHEAD,
+        PLATFORM_LEN + STATION_BEHIND + STATION_AHEAD, sc, now / 1000);
     }
-    // 吊顶与灯带
-    c.fillStyle = "#3c4452";
-    c.fillRect(a, top, b - a, H * 0.07);
-    c.fillStyle = "#fffbe6";
-    c.fillRect(a, H * 0.07 - 4, b - a, 4);
+    // 吊顶：深色铝板 + 一条条灯带，灯光往下洒在壁画上
+    const cg = c.createLinearGradient(0, 0, 0, ceil);
+    cg.addColorStop(0, "#262c38"); cg.addColorStop(1, "#3f4757");
+    c.fillStyle = cg;
+    c.fillRect(wa, top, wb - wa, ceil);
+    for (let m = Math.ceil((mark - PLATFORM_LEN - STATION_BEHIND) / 6) * 6; m <= mark + STATION_AHEAD; m += 6) {
+      const px = X(m);
+      if (px < wa - 40 || px > wb + 40) continue;
+      c.fillStyle = "rgba(0,0,0,.25)"; c.fillRect(px - 1, top, 2, ceil); // 吊顶接缝
+      const lw = 3.6 * sc;
+      c.fillStyle = "#fffbea"; c.fillRect(px + 1.2 * sc, ceil - 5, lw, 4);
+      const lg = c.createLinearGradient(0, ceil, 0, ceil + 1.6 * vs);
+      lg.addColorStop(0, "rgba(255,251,230,.35)"); lg.addColorStop(1, "rgba(255,251,230,0)");
+      c.fillStyle = lg;
+      c.beginPath(); c.moveTo(px + 1.2 * sc, ceil); c.lineTo(px + 1.2 * sc + lw, ceil);
+      c.lineTo(px + 1.2 * sc + lw + 0.8 * sc, ceil + 1.6 * vs); c.lineTo(px + 0.4 * sc, ceil + 1.6 * vs); c.closePath(); c.fill();
+    }
     // 线路色腰带
     c.fillStyle = line.color;
-    c.fillRect(a, bodyTop - 0.25 * vs, b - a, 0.18 * vs);
-    // 站名牌
+    c.fillRect(wa, bodyTop - 0.25 * vs, wb - wa, 0.18 * vs);
+    // 腰带下面的轨行区墙：深色墙砖 + 壁柱（站台尽头往前那段看得最清楚）
+    const lw0 = bodyTop - 0.07 * vs;
+    const lwg = c.createLinearGradient(0, lw0, 0, ty);
+    lwg.addColorStop(0, "#9aa6b8"); lwg.addColorStop(1, "#5f6b7e");
+    c.fillStyle = lwg;
+    c.fillRect(wa, lw0, wb - wa, ty - lw0);
+    c.strokeStyle = "rgba(255,255,255,.12)"; c.lineWidth = 1;
+    for (let y = lw0 + 0.5 * vs; y < ty; y += 0.5 * vs) { c.beginPath(); c.moveTo(wa, y); c.lineTo(wb, y); c.stroke(); }
+    for (let m = Math.ceil((mark - PLATFORM_LEN - STATION_BEHIND) / 6) * 6; m <= mark + STATION_AHEAD; m += 6) {
+      const px = X(m);
+      if (px < wa - 30 || px > wb + 30) continue;
+      c.fillStyle = "#4b5567"; c.fillRect(px - 0.25 * sc, lw0, 0.5 * sc, ty - lw0);
+      c.fillStyle = "rgba(255,255,255,.18)"; c.fillRect(px - 0.25 * sc, lw0, 2, ty - lw0);
+    }
+    // 悬挂的电子屏（下一班）和出口指示牌
+    const fsz = clamp(vs * 0.3, 10, 17);
+    for (let m = mark - PLATFORM_LEN + 20; m < mark + STATION_AHEAD - 10; m += 42) {
+      const px = X(m);
+      if (px < -120 || px > W + 120) continue;
+      const exit = Math.round((m - mark) / 42) % 2 !== 0;
+      const w = fsz * (exit ? 4.6 : 7.6), hh = fsz * 1.7, y = ceil + 0.15 * vs;
+      c.fillStyle = "#6b7280"; c.fillRect(px - w * 0.3, ceil, 2, y - ceil); c.fillRect(px + w * 0.3, ceil, 2, y - ceil);
+      c.fillStyle = exit ? "#15803d" : "#0b0f17";
+      roundRect(c, px - w / 2, y, w, hh, 4); c.fill();
+      c.strokeStyle = "#9ca3af"; c.lineWidth = 1.5; c.stroke();
+      c.font = `bold ${fsz}px "PingFang SC","Microsoft YaHei",sans-serif`;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillStyle = exit ? "#fff" : "#ffb02e";
+      T(c, exit ? "出口 →" : `开往 ${terminal}  ${1 + (Math.abs(Math.round(m)) % 4)}分钟`, px, y + hh / 2 + 1, w - 8);
+    }
+    // 站名牌（沿站台）
     const fs = clamp(vs * 0.62, 14, 34);
     c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
     c.textAlign = "center";
     c.textBaseline = "middle";
     const tw = c.measureText(name).width + fs * 2.6;
     const gap = Math.max(28, (tw * 1.6) / sc);
-    for (let m = mark - PLATFORM_LEN + gap * 0.6; m < mark - 2; m += gap) {
+    for (let m = mark - PLATFORM_LEN + gap * 0.6; m < mark + STATION_AHEAD - 12; m += gap) {
       // 站名牌要高过车头箭头，不能互相遮挡
       const cx = X(m), cy = Math.min(bodyTop - 1.3 * vs, bodyTop - 0.55 * vs - 22 - fs * 0.85);
       if (cx + tw < 0 || cx - tw > W) continue;
+      if (Math.abs(cx - X(mark)) < tw / 2 + Math.max(30, vs * 1.4)) continue; // 别挡住“停”字牌
+      c.fillStyle = "rgba(0,0,0,.18)";
+      roundRect(c, cx - tw / 2 + 3, cy - fs * 0.85 + 4, tw, fs * 1.7, 6); c.fill();
       c.fillStyle = "#1d2433";
       roundRect(c, cx - tw / 2, cy - fs * 0.85, tw, fs * 1.7, 6);
       c.fill();
@@ -187,6 +293,18 @@ function drawSceneInner(c, W, H, s, o) {
       c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
       T(c, name, cx + fs * 0.5, cy + 1);
     }
+    // 站厅两头：混凝土洞口，外面就是隧道
+    [wa, wb].forEach((ex, k) => {
+      const dir = k === 0 ? -1 : 1, w = Math.max(14, 1.4 * sc);
+      const pg = c.createLinearGradient(ex, 0, ex + dir * w, 0);
+      pg.addColorStop(0, "#9aa3b2"); pg.addColorStop(1, "#5d6575");
+      c.fillStyle = pg;
+      c.fillRect(Math.min(ex, ex + dir * w), 0, w, ty);
+      for (let y = ty - 0.6 * vs; y < ty; y += 10) { // 黄黑警示条
+        c.fillStyle = Math.floor(y / 10) % 2 ? "#facc15" : "#111827";
+        c.fillRect(Math.min(ex, ex + dir * w), y, w, 5);
+      }
+    });
   });
 
   // ---------- 接触网 ----------
@@ -280,7 +398,67 @@ function drawSceneInner(c, W, H, s, o) {
     });
   }
 
+  // 车底阴影
+  {
+    const x0 = X(s.x - TRAIN_LEN), x1 = X(s.x);
+    const sh = c.createLinearGradient(0, ty - 0.15 * vs, 0, ty + 0.5 * vs);
+    sh.addColorStop(0, "rgba(0,0,0,.45)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = sh;
+    c.fillRect(x0, ty - 0.15 * vs, x1 - x0, 0.65 * vs);
+  }
+
   drawTrain(c, W, H, s, { X, sc, vs, ty, bodyTop, bodyBot, wireY, line, terminal, doorsOpen, skin });
+
+  // ---------- 光影：隧道灯扫过车身、车灯光束里的灰尘、铁轨反光、速度线 ----------
+  {
+    const tx0 = X(s.x - TRAIN_LEN), tx1 = X(s.x);
+    const lift = ((skin && skin.lift) || 0) * vs;
+    if (!inStation) {
+      const lampGap = 12 * sc;
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      for (let px = -((s.x * sc) % lampGap); px < W + lampGap; px += lampGap) {
+        if (px < tx0 || px > tx1) continue;
+        const lg = c.createLinearGradient(px - 1.2 * sc, 0, px + 1.2 * sc, 0);
+        lg.addColorStop(0, "rgba(255,240,200,0)"); lg.addColorStop(0.5, "rgba(255,240,200,.16)"); lg.addColorStop(1, "rgba(255,240,200,0)");
+        c.fillStyle = lg;
+        c.fillRect(px - 1.2 * sc, bodyTop - lift, 2.4 * sc, bodyBot - bodyTop);
+      }
+      c.restore();
+    }
+    // 铁轨反光：灯下的一小段钢轨发亮
+    const lampGap2 = 12 * sc;
+    for (let px = -((s.x * sc) % lampGap2); px < W + lampGap2; px += lampGap2) {
+      const rg = c.createLinearGradient(px - 2 * sc, 0, px + 2 * sc, 0);
+      rg.addColorStop(0, "rgba(255,255,255,0)"); rg.addColorStop(0.5, "rgba(255,255,255,.75)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = rg;
+      c.fillRect(px - 2 * sc, ty - 2, 4 * sc, 3);
+    }
+    // 车灯光束里飘着的灰尘
+    if (s.v > 0.3) {
+      for (let k = 0; k < 18; k++) {
+        const ph = ((now / 1000) * (0.4 + (k % 5) * 0.12) + k * 0.137) % 1;
+        const px = tx1 + ph * 13 * sc;
+        const py = bodyBot - lift - 1.4 * vs + ((k * 0.618) % 1) * 2.2 * vs * (0.4 + ph * 0.6);
+        c.fillStyle = `rgba(255,250,220,${0.5 * (1 - ph)})`;
+        c.beginPath(); c.arc(px, py, 1 + (k % 3) * 0.6, 0, 7); c.fill();
+      }
+    }
+    // 开得快：隧道里出现速度线
+    const kmh = s.v * 3.6;
+    if (!inStation && kmh > 45) {
+      const a = Math.min(0.35, (kmh - 45) / 100);
+      for (let k = 0; k < 14; k++) {
+        const y = H * (0.1 + ((k * 0.381) % 1) * 0.7);
+        const len = (0.15 + ((k * 0.7) % 1) * 0.25) * W;
+        const x = W - (((now / 1000) * W * (1.4 + (k % 4) * 0.3) + k * 173) % (W + len));
+        const lg = c.createLinearGradient(x, 0, x + len, 0);
+        lg.addColorStop(0, `rgba(255,255,255,${a})`); lg.addColorStop(1, "rgba(255,255,255,0)");
+        c.fillStyle = lg;
+        c.fillRect(x, y, len, 1.5);
+      }
+    }
+  }
 
   // ---------- 乘客紧急呼叫：3 号车厢车顶红灯闪烁 ----------
   if (s.ev && s.ev.type === "intercom" && Math.floor(performance.now() / 250) % 2 === 0) {
@@ -322,14 +500,47 @@ function drawSceneInner(c, W, H, s, o) {
         c.strokeRect(lx, psdTop, half, floor - psdTop);
       });
     });
-    // 站台地面
+    // 站台地面：磨光花岗岩，地砖缝 + 吊顶灯的倒影
     const pg = c.createLinearGradient(0, floor, 0, H);
-    pg.addColorStop(0, "#c9ced6");
-    pg.addColorStop(1, "#9ea6b3");
+    pg.addColorStop(0, "#e3e7ee");
+    pg.addColorStop(1, "#a9b1bf");
     c.fillStyle = pg;
     c.fillRect(a, floor, b - a, H - floor);
-    c.fillStyle = "#ffd400";
-    c.fillRect(a, floor + 0.12 * vs, b - a, Math.max(4, 0.16 * vs));
+    for (let m = Math.ceil((mark - PLATFORM_LEN) / 6) * 6; m < mark + 4; m += 6) {
+      const px = X(m + 2.9);
+      if (px < a - 60 || px > b + 60) continue;
+      const rg = c.createLinearGradient(0, floor, 0, H);
+      rg.addColorStop(0, "rgba(255,255,255,.5)"); rg.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = rg;
+      c.fillRect(px - 1.4 * sc, floor + 0.3 * vs, 2.8 * sc, H - floor);
+    }
+    c.strokeStyle = "rgba(90,100,120,.18)"; c.lineWidth = 1;
+    for (let m = Math.ceil((mark - PLATFORM_LEN) / 1.2) * 1.2; m < mark + 4; m += 1.2) {
+      const px = X(m);
+      if (px < a || px > b) continue;
+      c.beginPath(); c.moveTo(px, floor + 0.3 * vs); c.lineTo(px, H); c.stroke();
+    }
+    c.fillStyle = "#f8fafc"; // 站台边缘
+    c.fillRect(a, floor, b - a, Math.max(2, 0.06 * vs));
+    // 黄色盲道（带凸点）
+    const ty0 = floor + 0.12 * vs, th0 = Math.max(5, 0.18 * vs);
+    c.fillStyle = "#facc15";
+    c.fillRect(a, ty0, b - a, th0);
+    c.fillStyle = "#eab308";
+    for (let m = Math.ceil((mark - PLATFORM_LEN) / 0.35) * 0.35; m < mark + 4; m += 0.35) {
+      const px = X(m);
+      if (px < a || px > b) continue;
+      c.beginPath(); c.arc(px, ty0 + th0 / 2, Math.max(1, th0 * 0.2), 0, 7); c.fill();
+    }
+    // 站台尽头：白色栏杆 + 红白警示门
+    const gx = b;
+    if (gx > -40 && gx < W + 40) {
+      c.fillStyle = "#e5e7eb"; c.fillRect(gx - 3, floor - 0.9 * vs, 6, 0.9 * vs + (H - floor));
+      for (let k = 0; k < 4; k++) {
+        c.fillStyle = k % 2 ? "#ef4444" : "#fff";
+        c.fillRect(gx, floor - 0.8 * vs + k * 0.15 * vs, 0.9 * sc, 0.15 * vs);
+      }
+    }
     // 候车乘客：站在站台门前排队；停准开门后走进车厢，只留一两位
     const foot = Math.min(H - 4, floor + 0.85 * vs);
     const big = clamp(vs * 1.5, 30, 92);
@@ -399,6 +610,13 @@ function drawSceneInner(c, W, H, s, o) {
     c.font = `bold ${w * 0.26}px sans-serif`;
     T(c, "6节", mx, top - h * 0.18);
   }
+
+  // 四周暗角，让画面更有层次（站里轻一点）
+  const vg = c.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.75);
+  vg.addColorStop(0, "rgba(0,0,0,0)");
+  vg.addColorStop(1, inStation ? "rgba(10,15,30,.28)" : "rgba(5,8,18,.5)");
+  c.fillStyle = vg;
+  c.fillRect(0, 0, W, H);
 }
 
 // 颜色 #rrggbb → rgba(…, a)
