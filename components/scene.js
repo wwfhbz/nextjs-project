@@ -95,13 +95,15 @@ function drawSceneInner(c, W, H, s, o) {
   const { seg, line, terminal, doorsOpen, skin } = o;
   // 每米像素：横向尽量拉长车厢，接近真实比例
   // 竖屏（手机）时画面更高，放大一些，列车不至于太小
-  const portrait = H > W * 0.9;
-  const sc = clamp(Math.max(W / 90, portrait ? H / 62 : 0), 4, 13);
+  // refH：稳定的参考高度（按屏幕算），面板高度变化时画面比例不跟着跳
+  const RH = o.refH || H;
+  const portrait = RH > W * 0.9;
+  const sc = clamp(Math.max(W / 90, portrait ? RH / 62 : 0), 4, 13);
   const headX = W * 0.56;
   const X = (m) => headX + (m - s.x) * sc;
   const ty = H * 0.85; // 轨面
   // 车高（含车顶设备）像素；限制高度让车厢保持修长
-  const th = clamp(Math.min(H * 0.34, CAR_LEN * sc * (portrait ? 0.95 : 0.5)), 56, 170); // 留出上方墙面画壁画
+  const th = clamp(Math.min(RH * 0.34, CAR_LEN * sc * (portrait ? 0.95 : 0.5)), 56, 170); // 留出上方墙面画壁画
   const vs = th / 3.8; // 每米像素（竖直）
   const bodyBot = ty - 0.95 * vs; // 车体底部（地板）
   const bodyTop = bodyBot - 2.95 * vs; // 车顶
