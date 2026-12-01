@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
 import { say, setMuted, sfx } from "../lib/sound";
-import { ACHIEVEMENTS, buySkin, dailyPlan, loadProgress, recordTrip, todayKey, equipSkin } from "../lib/progress";
+import { ACHIEVEMENTS, dailyPlan, equipSkin, evolve, loadProgress, recordTrip, todayKey } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate, WRONG_DOOR_PENALTY } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
@@ -204,10 +204,10 @@ export default function Home() {
                 <span className="dc-best">🏅 成就 {progress ? progress.unlocked.length : 0} / {ACHIEVEMENTS.length}</span>
               </button>
               <button className="album-card garage-card" onClick={() => setScreen("garage")}>
-                <span className="dc-tag">🎨 车库</span>
+                <span className="dc-tag">🧬 列车进化</span>
                 <b>🪙 {progress ? progress.coins : 0}</b>
-                <span className="dc-route">金币换车身涂装</span>
-                <span className="dc-best">正在用：{skinById(progress && progress.skin).name}</span>
+                <span className="dc-route">攒金币，让列车进化</span>
+                <span className="dc-best">现在：{skinById(progress && progress.skin).name}</span>
               </button>
             </div>
           )}
@@ -404,35 +404,49 @@ export default function Home() {
         </div>
       )}
 
-      {screen === "garage" && progress && (
-        <div className="page garage">
-          <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
-          <h1 className="logo small">🎨 车库</h1>
-          <p className="sub">每上来一位乘客赚 1 枚金币。攒够了就能换新涂装，开车时整列车都会换上！</p>
-          <div className="coin-bank">🪙 <b>{progress.coins}</b> 枚金币</div>
-          <div className="skins">
-            {SKINS.map((sk) => {
-              const owned = progress.skins.includes(sk.id);
-              const using = progress.skin === sk.id;
-              return (
-                <div key={sk.id} className={"skin-card" + (using ? " using" : "")}>
-                  <SkinPreview skin={sk} />
-                  <b>{sk.name}</b>
-                  <span className="skin-desc">{sk.desc}</span>
-                  {using ? <button className="skin-btn using" disabled>✔ 正在使用</button>
-                    : owned ? <button className="skin-btn" onClick={() => setProgress(equipSkin(sk.id))}>换上</button>
-                    : (
-                      <button className="skin-btn buy" disabled={progress.coins < sk.price}
-                        onClick={() => { const r = buySkin(sk.id); if (r.ok) { setProgress(r.p); sfx.win(); if (r.fresh.length) setFresh(r.fresh); } }}>
-                        🪙 {sk.price} {progress.coins < sk.price ? `（还差 ${sk.price - progress.coins}）` : "兑换"}
-                      </button>
-                    )}
-                </div>
-              );
-            })}
+      {screen === "garage" && progress && (() => {
+        const next = SKINS[progress.evo + 1];
+        return (
+          <div className="page garage">
+            <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
+            <h1 className="logo small">🧬 列车进化</h1>
+            <p className="sub">每上来一位乘客赚 1 枚金币。攒够金币，列车就能进化成更厉害的下一代！</p>
+            <div className="coin-bank">🪙 <b>{progress.coins}</b> 枚金币</div>
+            <div className="evo-path">
+              {SKINS.map((sk, i) => {
+                const got = i <= progress.evo;
+                const using = progress.skin === sk.id;
+                const isNext = i === progress.evo + 1;
+                return (
+                  <div key={sk.id} className={"evo-card" + (got ? " got" : " locked") + (using ? " using" : "") + (isNext ? " next" : "")}>
+                    <span className="evo-stage">第 {sk.stage} 代</span>
+                    <SkinPreview skin={sk} dim={!got && !isNext} />
+                    <b>{got || isNext ? sk.name : "？？？"}</b>
+                    <span className="skin-desc">{got || isNext ? sk.desc : `再进化 ${i - progress.evo} 次就能见到它`}</span>
+                    {using ? <button className="skin-btn using" disabled>✔ 正在开</button>
+                      : got ? <button className="skin-btn" onClick={() => setProgress(equipSkin(sk.id))}>开这辆</button>
+                      : isNext ? (
+                        <button className="skin-btn buy" disabled={progress.coins < sk.price}
+                          onClick={() => {
+                            const r = evolve();
+                            if (r.ok) {
+                              setProgress(r.p); sfx.win();
+                              say(`进化成功！现在开的是${sk.name}！`, { interrupt: true });
+                              if (r.fresh.length) setFresh(r.fresh);
+                            }
+                          }}>
+                          🧬 进化 🪙 {sk.price}{progress.coins < sk.price ? `（还差 ${sk.price - progress.coins}）` : ""}
+                        </button>
+                      ) : <button className="skin-btn" disabled>🔒 先进化上一代</button>}
+                    {i < SKINS.length - 1 && <span className="evo-arrow" aria-hidden="true">➜</span>}
+                  </div>
+                );
+              })}
+            </div>
+            {!next && <p className="note center-note">🌌 你已经开上了最厉害的星际地铁！</p>}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {screen === "album" && progress && (
         <div className="page album">
@@ -533,7 +547,7 @@ function GlobalBoard({ data }) {
   );
 }
 
-function SkinPreview({ skin }) {
+function SkinPreview({ skin, dim }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current;
@@ -545,5 +559,5 @@ function SkinPreview({ skin }) {
     c.setTransform(d, 0, 0, d, 0, 0);
     drawTrainPreview(c, w, h, skin, LINES[0]);
   }, [skin]);
-  return <canvas ref={ref} className="skin-preview" />;
+  return <canvas ref={ref} className={"skin-preview" + (dim ? " dim" : "")} />;
 }

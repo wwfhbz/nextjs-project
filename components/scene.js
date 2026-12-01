@@ -1,4 +1,7 @@
 // 驾驶画面绘制：6 节编组 B 型地铁列车、隧道、车站、站台门
+import { drawMural } from "./murals";
+import { themeFor, variantFor } from "../lib/stationThemes";
+
 // 坐标：水平方向以“米”为单位沿轨道，车头位置 = s.x；垂直方向按车高 3.8 米缩放
 
 export const CAR_LEN = 19.6; // 每节车长（米）
@@ -92,9 +95,9 @@ function drawSceneInner(c, W, H, s, o) {
   const sc = clamp(Math.max(W / 90, portrait ? H / 62 : 0), 4, 13);
   const headX = W * 0.56;
   const X = (m) => headX + (m - s.x) * sc;
-  const ty = H * 0.82; // 轨面
+  const ty = H * 0.85; // 轨面
   // 车高（含车顶设备）像素；限制高度让车厢保持修长
-  const th = clamp(Math.min(H * 0.4, CAR_LEN * sc * (portrait ? 0.95 : 0.5)), 56, 180);
+  const th = clamp(Math.min(H * 0.34, CAR_LEN * sc * (portrait ? 0.95 : 0.5)), 56, 170); // 留出上方墙面画壁画
   const vs = th / 3.8; // 每米像素（竖直）
   const bodyBot = ty - 0.95 * vs; // 车体底部（地板）
   const bodyTop = bodyBot - 2.95 * vs; // 车顶
@@ -140,21 +143,17 @@ function drawSceneInner(c, W, H, s, o) {
   atStation.forEach(({ mark, a, b, on, name }) => {
     if (!on) return;
     const top = 0;
+    // 墙的下半截（大多被列车挡住）
     const g = c.createLinearGradient(0, top, 0, ty);
     g.addColorStop(0, "#f7f9fc");
     g.addColorStop(1, "#dfe6ef");
     c.fillStyle = g;
     c.fillRect(a, top, b - a, ty - top);
-    // 墙砖
-    c.strokeStyle = "rgba(120,140,170,.10)";
-    c.lineWidth = 1;
-    const tile = Math.max(14, 1.2 * vs);
-    for (let m = mark - PLATFORM_LEN; m < mark + 4; m += 2.4) {
-      const px = X(m);
-      c.beginPath(); c.moveTo(px, top); c.lineTo(px, ty); c.stroke();
-    }
-    for (let y = top; y < ty; y += tile) {
-      c.beginPath(); c.moveTo(a, y); c.lineTo(b, y); c.stroke();
+    // 当地特色壁画（站台墙上半部分）
+    const R = { a, b, top: H * 0.07, bot: bodyTop - 0.25 * vs };
+    if (R.bot - R.top > 20) {
+      drawMural(c, themeFor(name), variantFor(name), R, X, (x) => s.x + (x - headX) / sc, mark, PLATFORM_LEN,
+        sc, (typeof performance !== "undefined" ? performance.now() : 0) / 1000);
     }
     // 吊顶与灯带
     c.fillStyle = "#3c4452";
@@ -164,26 +163,6 @@ function drawSceneInner(c, W, H, s, o) {
     // 线路色腰带
     c.fillStyle = line.color;
     c.fillRect(a, bodyTop - 0.25 * vs, b - a, 0.18 * vs);
-    // 广告灯箱
-    const ads = ["#ffcc80", "#80deea", "#c5e1a5", "#f48fb1", "#b39ddb"];
-    let n = 0;
-    for (let m = mark - PLATFORM_LEN + 14; m < mark - 4; m += 28, n++) {
-      const x0 = X(m), w = 9 * sc;
-      const y0 = Math.max(H * 0.07 + 6, bodyTop - 3.4 * vs);
-      const h = Math.min(1.3 * vs, bodyTop - 2.0 * vs - y0);
-      if (x0 > W || x0 + w < 0 || h < 12) continue;
-      c.fillStyle = "#fff";
-      c.fillRect(x0 - 3, y0 - 3, w + 6, h + 6);
-      const ag = c.createLinearGradient(x0, y0, x0 + w, y0 + h);
-      ag.addColorStop(0, ads[n % ads.length]);
-      ag.addColorStop(1, ads[(n + 2) % ads.length]);
-      c.fillStyle = ag;
-      c.fillRect(x0, y0, w, h);
-      c.fillStyle = "rgba(255,255,255,.7)";
-      c.beginPath();
-      c.arc(x0 + w * 0.25, y0 + h * 0.5, h * 0.28, 0, 7);
-      c.fill();
-    }
     // 站名牌
     const fs = clamp(vs * 0.62, 14, 34);
     c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
@@ -422,85 +401,131 @@ function drawSceneInner(c, W, H, s, o) {
   }
 }
 
+// 颜色 #rrggbb → rgba(…, a)
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// 列车：外形由车型（o.skin，见 lib/skins.js）决定——老式、现代、超级、未来、星际
 function drawTrain(c, W, H, s, o) {
-  const { X, sc, vs, ty, bodyTop, bodyBot, wireY, line, terminal, doorsOpen } = o;
+  const { X, sc, vs, ty, wireY, line, terminal, doorsOpen } = o;
+  const sk = o.skin || { body: ["#fbfcfd", "#e3e8ee", "#c9d0da", "#aeb6c2"], stripe: null, roof: "#9aa3b1", nose: 1.6, tip: 0.62, windows: "separate", wheels: "bogie", panto: "arm", led: "orange", ac: true };
+  const lift = (sk.lift || 0) * vs; // 磁悬浮、星际地铁离开轨道
+  const bodyTop = o.bodyTop - lift, bodyBot = o.bodyBot - lift;
   const carW = CAR_LEN * sc;
   const bodyH = bodyBot - bodyTop;
   const winTop = bodyTop + 0.72 * vs, winBot = bodyTop + 1.72 * vs;
   const doorTop = bodyTop + 0.32 * vs;
   const fill = Math.min(1, s.load / 700);
   const doorOpen = Math.max(s.door, doorsOpen || 0);
-  const sk = o.skin || { body: ["#fbfcfd", "#e3e8ee", "#c9d0da", "#aeb6c2"], stripe: null, roof: "#9aa3b1" };
-  const stripeCol = sk.stripe && sk.stripe !== "rainbow" ? sk.stripe : line.color;
+  const stripeCol = sk.stripe || line.color;
+  const nose = (sk.nose == null ? 1.6 : sk.nose) * sc;
+  const tip = sk.tip == null ? 0.62 : sk.tip;
+  const pointed = nose > 3 * sc;
+  const now = typeof performance !== "undefined" ? performance.now() : 0;
+  const moving = s.v > 0.3;
 
   for (let i = o.onlyFront ? 0 : CARS - 1; i >= 0; i--) {
     const x1 = X(s.x - i * CAR_LEN), x0 = x1 - carW;
-    if (x1 < -carW || x0 > W + carW) continue;
+    if (x1 < -carW * 1.6 || x0 > W + carW) continue;
     const front = i === 0, rear = i === CARS - 1;
-    const nose = 1.6 * sc; // 驾驶室流线车头长度
+    const L = x0 + 1, R = x1 - 1;
+    const r = 0.35 * vs;
 
-    // 车体轮廓（不锈钢）
+    // 星际地铁：车尾喷火 + 星光尾迹（画在车体后面）
+    if (rear && sk.thrusters) {
+      const flick = 0.75 + 0.25 * Math.sin(now / 45) + 0.1 * Math.sin(now / 17);
+      const len = (moving ? 3.2 : 0.8) * sc * flick;
+      [0.38, 0.72].forEach((f) => {
+        const fy = bodyTop + bodyH * f;
+        const fg = c.createLinearGradient(L, 0, L - len, 0);
+        fg.addColorStop(0, "#fff7ae"); fg.addColorStop(0.35, "#fb923c"); fg.addColorStop(1, "rgba(239,68,68,0)");
+        c.fillStyle = fg;
+        c.beginPath(); c.moveTo(L + 2, fy - 0.22 * vs); c.lineTo(L - len, fy); c.lineTo(L + 2, fy + 0.22 * vs); c.closePath(); c.fill();
+      });
+    }
+    if (rear && sk.trail && moving) {
+      for (let k = 0; k < 28; k++) {
+        const px = L - (k + 1) * 0.9 * sc - ((s.x * 3 + k * 7) % 5) * 0.2 * sc;
+        const py = bodyTop + bodyH * (((k * 0.618) % 1) * 0.9 + 0.05);
+        c.fillStyle = k % 3 ? rgba("#e9d5ff", 0.9 - k * 0.03) : rgba("#67e8f9", 0.9 - k * 0.03);
+        c.beginPath(); c.arc(px, py, Math.max(1.2, 0.12 * vs * (1 - k / 30)), 0, 7); c.fill();
+      }
+    }
+
+    // ---------- 车体轮廓 ----------
     c.save();
     c.beginPath();
-    const r = 0.35 * vs;
-    const L = x0 + 1, R = x1 - 1;
-    if (rear) {
-      c.moveTo(L + nose, bodyTop);
-      c.lineTo(R - r, bodyTop);
-    } else {
-      c.moveTo(L + r, bodyTop);
-      c.lineTo(front ? R - nose : R - r, bodyTop);
-    }
+    if (rear) { c.moveTo(L + nose, bodyTop); c.lineTo(R - r, bodyTop); }
+    else { c.moveTo(L + r, bodyTop); c.lineTo(front ? R - nose : R - r, bodyTop); }
     if (front) {
-      c.bezierCurveTo(R - nose * 0.35, bodyTop, R, bodyTop + bodyH * 0.35, R, bodyTop + bodyH * 0.62);
-      c.lineTo(R, bodyBot);
+      c.bezierCurveTo(R - nose * 0.35, bodyTop, R, bodyTop + bodyH * tip * 0.55, R, bodyTop + bodyH * tip);
+      c.lineTo(pointed ? R - nose * 0.12 : R, bodyBot);
     } else {
       c.quadraticCurveTo(R, bodyTop, R, bodyTop + r);
       c.lineTo(R, bodyBot);
     }
-    c.lineTo(L, bodyBot);
+    c.lineTo(rear && pointed ? L + nose * 0.12 : L, bodyBot);
     if (rear) {
-      c.lineTo(L, bodyTop + bodyH * 0.62);
-      c.bezierCurveTo(L, bodyTop + bodyH * 0.35, L + nose * 0.35, bodyTop, L + nose, bodyTop);
+      c.lineTo(L, bodyTop + bodyH * tip);
+      c.bezierCurveTo(L, bodyTop + bodyH * tip * 0.55, L + nose * 0.35, bodyTop, L + nose, bodyTop);
     } else {
       c.lineTo(L, bodyTop + r);
       c.quadraticCurveTo(L, bodyTop, L + r, bodyTop);
     }
     c.closePath();
-    const steel = c.createLinearGradient(0, bodyTop, 0, bodyBot);
-    steel.addColorStop(0, sk.body[0]);
-    steel.addColorStop(0.45, sk.body[1]);
-    steel.addColorStop(0.8, sk.body[2]);
-    steel.addColorStop(1, sk.body[3]);
-    c.fillStyle = steel;
+    const bg = c.createLinearGradient(0, bodyTop, 0, bodyBot);
+    bg.addColorStop(0, sk.body[0]); bg.addColorStop(0.45, sk.body[1]); bg.addColorStop(0.8, sk.body[2]); bg.addColorStop(1, sk.body[3]);
+    if (sk.glow && (sk.wheels === "maglev" || sk.wheels === "hover")) { c.shadowColor = sk.glow; c.shadowBlur = 14; }
+    c.fillStyle = bg;
     c.fill();
+    c.shadowBlur = 0;
     c.clip();
 
     // 车顶
     c.fillStyle = sk.roof;
     c.fillRect(x0, bodyTop, carW, 0.22 * vs);
-    // 车窗：每两扇门之间一组大窗，乘客在窗里
+    // 老式地铁：下半截另一种颜色（双色漆）
+    if (sk.lower) {
+      c.fillStyle = sk.lower;
+      c.fillRect(x0, winBot + 0.15 * vs, carW, bodyBot - winBot);
+    }
+
+    // ---------- 车窗（乘客在窗里） ----------
     const half = (DOOR_W / 2) * sc;
     const gapM = Math.max(3, 0.25 * sc);
-    const edges = [x0 + (front || rear ? 0 : 0.3 * sc), ...DOOR_POS.flatMap((f) => [x0 + carW * f - half, x0 + carW * f + half]), x1 - 0.3 * sc];
-    const wins = [];
-    for (let k = 0; k < edges.length; k += 2) {
-      let a = edges[k] + gapM, b = edges[k + 1] - gapM;
-      if (front && k === edges.length - 2) b = Math.min(b, x1 - nose * 1.35);
-      if (rear && k === 0) a = Math.max(a, x0 + nose * 1.35);
-      if (b - a > 6) wins.push([a, b]);
+    const cabEdge = Math.max(nose * 1.35, 1.6 * sc);
+    let wins = [];
+    let wTop = winTop, wBot = winBot, wRad = 0.12 * vs;
+    if (sk.windows === "band") {
+      // 整条全景窗
+      wTop = winTop - 0.12 * vs; wBot = winBot + 0.08 * vs; wRad = 0.3 * vs;
+      wins = [[rear ? x0 + cabEdge : x0 + 0.4 * sc, front ? x1 - cabEdge : x1 - 0.4 * sc]];
+    } else {
+      const edges = [x0 + (front || rear ? 0 : 0.3 * sc), ...DOOR_POS.flatMap((f) => [x0 + carW * f - half, x0 + carW * f + half]), x1 - 0.3 * sc];
+      for (let k = 0; k < edges.length; k += 2) {
+        let a = edges[k] + gapM, b = edges[k + 1] - gapM;
+        if (front && k === edges.length - 2) b = Math.min(b, x1 - cabEdge);
+        if (rear && k === 0) a = Math.max(a, x0 + cabEdge);
+        if (b - a <= 6) continue;
+        if (sk.windows === "small") {
+          // 老式：一格一格的小窗
+          const n = Math.max(1, Math.round((b - a) / (1.6 * sc)));
+          const w = (b - a - gapM * (n - 1)) / n;
+          for (let j = 0; j < n; j++) wins.push([a + j * (w + gapM), a + j * (w + gapM) + w]);
+        } else wins.push([a, b]);
+      }
+      if (sk.windows === "small") { wTop = winTop + 0.08 * vs; wBot = winBot - 0.04 * vs; wRad = 0.22 * vs; }
     }
     c.save();
     c.beginPath();
-    wins.forEach(([a, b]) => { roundRect(c, a, winTop, b - a, winBot - winTop, 0.12 * vs); });
-    const wg = c.createLinearGradient(0, winTop, 0, winBot);
-    wg.addColorStop(0, "#fff4cf");
-    wg.addColorStop(0.35, "#e9e2c8");
-    wg.addColorStop(1, "#b8b29d");
+    wins.forEach(([a, b]) => roundRect(c, a, wTop, b - a, wBot - wTop, wRad));
+    const wg = c.createLinearGradient(0, wTop, 0, wBot);
+    wg.addColorStop(0, "#fff4cf"); wg.addColorStop(0.35, "#e9e2c8"); wg.addColorStop(1, "#b8b29d");
     c.fillStyle = wg;
     c.fill();
     c.clip();
-    // 乘客（人越多越挤）
     const heads = Math.round(18 * fill);
     for (let k = 0; k < heads; k++) {
       const hx = x0 + carW * ((k * 0.618 + i * 0.37) % 1);
@@ -513,70 +538,92 @@ function drawTrain(c, W, H, s, o) {
       c.fillStyle = ["#2b1d16", "#151515", "#5d4037"][(k + i) % 3];
       c.beginPath(); c.arc(hx, hy - hr * 0.15, hr * 0.82, Math.PI, 0); c.fill();
     }
-    // 玻璃反光
-    c.fillStyle = "rgba(40,60,90,.35)";
-    c.fillRect(x0, winTop, carW, winBot - winTop);
+    const tint = sk.glass || ["#28405a", "#28405a"];
+    const tg = c.createLinearGradient(0, wTop, 0, wBot);
+    tg.addColorStop(0, rgba(tint[0], 0.45)); tg.addColorStop(1, rgba(tint[1], 0.3));
+    c.fillStyle = tg;
+    c.fillRect(x0, wTop, carW, wBot - wTop);
     c.fillStyle = "rgba(255,255,255,.22)";
     c.beginPath();
-    for (let k = 0; k < wins.length; k++) {
-      const [a, b] = wins[k];
-      c.moveTo(a + (b - a) * 0.15, winTop); c.lineTo(a + (b - a) * 0.35, winTop);
-      c.lineTo(a + (b - a) * 0.15, winBot); c.lineTo(a - (b - a) * 0.05, winBot);
-    }
+    wins.forEach(([a, b]) => {
+      const w = Math.min(b - a, 3 * sc);
+      c.moveTo(a + w * 0.15, wTop); c.lineTo(a + w * 0.35, wTop); c.lineTo(a + w * 0.15, wBot); c.lineTo(a - w * 0.05, wBot);
+    });
     c.fill();
     c.restore();
-    c.strokeStyle = "rgba(60,70,90,.55)";
-    c.lineWidth = 1.5;
-    wins.forEach(([a, b]) => { roundRect(c, a, winTop, b - a, winBot - winTop, 0.12 * vs); c.stroke(); });
+    c.strokeStyle = sk.glow ? rgba(sk.glow, 0.8) : "rgba(60,70,90,.55)";
+    c.lineWidth = sk.glow ? 2 : 1.5;
+    wins.forEach(([a, b]) => { roundRect(c, a, wTop, b - a, wBot - wTop, wRad); c.stroke(); });
 
-    // 线路色涂装（或涂装自己的腰带色）
-    if (sk.stripe === "rainbow") {
-      const bands = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#3b82f6", "#8b5cf6"];
-      const bh = (0.42 * vs) / bands.length;
-      bands.forEach((col, k) => { c.fillStyle = col; c.fillRect(x0, winBot + 0.18 * vs + k * bh, carW, bh + 0.5); });
+    // ---------- 腰带、灯带、铆钉 ----------
+    if (sk.lower) {
+      c.fillStyle = stripeCol;
+      c.fillRect(x0, winBot + 0.1 * vs, carW, 0.09 * vs);
     } else {
       c.fillStyle = stripeCol;
-      c.fillRect(x0, winBot + 0.22 * vs, carW, 0.34 * vs);
+      c.fillRect(x0, winBot + 0.22 * vs, carW, (sk.glow ? 0.2 : 0.34) * vs);
+      c.fillRect(x0, wTop - 0.16 * vs, carW, 0.07 * vs);
     }
-    c.fillStyle = stripeCol;
-    c.fillRect(x0, winTop - 0.16 * vs, carW, 0.07 * vs);
-    drawDeco(c, sk.deco, { x0, carW, i, bodyTop, bodyBot, winTop, winBot, vs, sc, front, rear, nose, R, L, t: s.x });
+    if (sk.glow) {
+      c.save();
+      c.shadowColor = sk.glow; c.shadowBlur = 12;
+      c.fillStyle = sk.glow;
+      c.fillRect(x0, winBot + 0.5 * vs, carW, Math.max(2, 0.07 * vs));
+      c.restore();
+    }
+    if (sk.rivets) {
+      c.fillStyle = "rgba(60,45,25,.45)";
+      for (let m = 0.4; m < CAR_LEN; m += 0.9) {
+        [bodyTop + 0.36 * vs, bodyBot - 0.14 * vs].forEach((ry) => {
+          c.beginPath(); c.arc(x0 + m * sc, ry, Math.max(1, 0.045 * vs), 0, 7); c.fill();
+        });
+      }
+    }
 
-    // 车门（双开塞拉门）
+    // ---------- 车门 ----------
     DOOR_POS.forEach((f) => {
       const cx = x0 + carW * f;
       const slide = half * doorOpen;
-      // 门洞（车厢内灯光）
       c.fillStyle = "#fff0c2";
       c.fillRect(cx - half, doorTop, half * 2, bodyBot - doorTop);
       [cx - half - slide, cx + slide].forEach((lx) => {
         const dg = c.createLinearGradient(0, doorTop, 0, bodyBot);
-        dg.addColorStop(0, "#eef1f5");
-        dg.addColorStop(1, "#c3cad5");
+        if (sk.lower) { dg.addColorStop(0, sk.body[1]); dg.addColorStop(0.62, sk.body[2]); dg.addColorStop(0.62, sk.lower); dg.addColorStop(1, sk.lower); }
+        else { dg.addColorStop(0, sk.id === "modern" || !sk.id ? "#eef1f5" : sk.body[1]); dg.addColorStop(1, sk.id === "modern" || !sk.id ? "#c3cad5" : sk.body[3]); }
         c.fillStyle = dg;
         c.fillRect(lx, doorTop, half, bodyBot - doorTop);
-        c.fillStyle = "#33465f";
-        roundRect(c, lx + half * 0.2, winTop, half * 0.6, (winBot - winTop) * 1.1, 0.08 * vs);
+        c.fillStyle = sk.glass ? sk.glass[0] : "#33465f";
+        roundRect(c, lx + half * 0.2, winTop, half * 0.6, (winBot - winTop) * (sk.windows === "small" ? 0.8 : 1.1), 0.08 * vs);
         c.fill();
       });
-      c.fillStyle = "rgba(60,70,90,.6)";
+      c.fillStyle = sk.glow ? rgba(sk.glow, 0.7) : "rgba(60,70,90,.6)";
       c.fillRect(cx - half - 1, doorTop, 2, bodyBot - doorTop);
       c.fillRect(cx + half - 1, doorTop, 2, bodyBot - doorTop);
       if (doorOpen < 0.05) c.fillRect(cx - 0.5, doorTop, 1, bodyBot - doorTop);
-      // 门灯
       c.fillStyle = doorOpen > 0.02 ? "#ffb300" : "#6b7380";
       c.fillRect(cx - half * 0.35, doorTop - 0.16 * vs, half * 0.7, 0.08 * vs);
     });
 
-    // 驾驶室
+    // ---------- 驾驶室 ----------
     const drawCab = (dir) => {
       const ex = dir > 0 ? R : L;
-      // 前窗
-      c.fillStyle = "#121a26";
+      if (sk.windows === "small") {
+        // 老式：方方的驾驶室侧窗 + 前脸圆车灯
+        c.fillStyle = "#24303e";
+        roundRect(c, Math.min(ex - dir * 1.5 * sc, ex - dir * 0.3 * sc), winTop - 0.1 * vs, 1.2 * sc, winBot - winTop, 0.1 * vs);
+        c.fill();
+        const ly = bodyBot - 0.62 * vs;
+        c.fillStyle = "#3b3b3b";
+        c.beginPath(); c.arc(ex - dir * 0.12 * sc, ly, Math.max(4, 0.24 * vs), 0, 7); c.fill();
+        c.fillStyle = dir > 0 ? "#fff7c2" : "#ff1744";
+        c.beginPath(); c.arc(ex - dir * 0.12 * sc, ly, Math.max(3, 0.17 * vs), 0, 7); c.fill();
+        return;
+      }
+      c.fillStyle = sk.glass ? sk.glass[0] : "#121a26";
       c.beginPath();
       c.moveTo(ex - dir * nose * 1.25, bodyTop + 0.3 * vs);
       c.lineTo(ex - dir * nose * 0.45, bodyTop + 0.3 * vs);
-      c.quadraticCurveTo(ex - dir * 0.15 * sc, bodyTop + bodyH * 0.25, ex - dir * 0.05 * sc, winBot + 0.1 * vs);
+      c.quadraticCurveTo(ex - dir * 0.15 * sc, bodyTop + bodyH * 0.25, ex - dir * 0.05 * sc, Math.min(bodyTop + bodyH * tip, winBot + 0.1 * vs));
       c.lineTo(ex - dir * nose * 1.25, winBot + 0.1 * vs);
       c.closePath();
       c.fill();
@@ -588,94 +635,149 @@ function drawTrain(c, W, H, s, o) {
       c.lineTo(ex - dir * nose * 1.15, winBot);
       c.closePath();
       c.fill();
-      // 车灯
-      const ly = bodyBot - 0.5 * vs;
-      c.fillStyle = dir > 0 ? "#fffde7" : "#ff1744";
+      const ly = bodyBot - (pointed ? 0.35 : 0.5) * vs;
+      c.fillStyle = dir > 0 ? (sk.led === "cyan" ? "#cffafe" : "#fffde7") : "#ff1744";
       c.beginPath();
-      c.ellipse(ex - dir * 0.25 * sc, ly, Math.max(2.5, 0.12 * sc), Math.max(3, 0.11 * vs), 0, 0, 7);
+      c.ellipse(ex - dir * (pointed ? 0.9 : 0.25) * sc, ly, Math.max(2.5, (pointed ? 0.35 : 0.12) * sc), Math.max(3, 0.08 * vs), 0, 0, 7);
       c.fill();
-      // 车头下方裙板
-      c.fillStyle = stripeCol;
+      c.fillStyle = sk.glow ? sk.body[3] : stripeCol;
       c.fillRect(Math.min(ex, ex - dir * nose * 1.3), bodyBot - 0.3 * vs, nose * 1.3, 0.3 * vs);
     };
     if (front) drawCab(1);
     if (rear) drawCab(-1);
     c.restore();
 
-    // 车顶设备：空调机组、受电弓
-    c.fillStyle = "#7d8695";
-    roundRect(c, x0 + carW * 0.18, bodyTop - 0.28 * vs, carW * 0.22, 0.3 * vs, 4);
-    c.fill();
-    roundRect(c, x0 + carW * 0.6, bodyTop - 0.28 * vs, carW * 0.22, 0.3 * vs, 4);
-    c.fill();
-    if (i === 1 || i === 4) {
+    // 星际：车体发光描边
+    if (sk.wheels === "hover") {
+      c.save();
+      c.strokeStyle = rgba(sk.glow, 0.85); c.lineWidth = 1.5; c.shadowColor = sk.glow; c.shadowBlur = 10;
+      c.beginPath(); c.moveTo(x0 + (rear ? nose : 0), bodyTop + 1); c.lineTo(x1 - (front ? nose : 0), bodyTop + 1); c.stroke();
+      c.restore();
+    }
+
+    // ---------- 车顶：空调 / 老式通风器 / 尾翼 ----------
+    if (sk.ac) {
+      c.fillStyle = sk.glow ? sk.body[2] : "#7d8695";
+      const acH = (sk.glow ? 0.18 : 0.3) * vs;
+      roundRect(c, x0 + carW * 0.18, bodyTop - acH + 2, carW * 0.22, acH, 4); c.fill();
+      roundRect(c, x0 + carW * 0.6, bodyTop - acH + 2, carW * 0.22, acH, 4); c.fill();
+    } else if (sk.rivets) {
+      c.fillStyle = "#6b5a48";
+      [0.22, 0.5, 0.78].forEach((f) => {
+        c.beginPath(); c.ellipse(x0 + carW * f, bodyTop + 1, 0.5 * sc, 0.16 * vs, 0, Math.PI, 0); c.fill();
+      });
+    }
+    if (sk.fins && (front || rear)) {
+      const dir = front ? 1 : -1, ex = front ? R : L;
+      c.fillStyle = sk.stripe;
+      c.beginPath();
+      c.moveTo(ex - dir * nose * 1.1, bodyTop + 2);
+      c.lineTo(ex - dir * nose * 1.9, bodyTop - 0.75 * vs);
+      c.lineTo(ex - dir * nose * 1.55, bodyTop + 2);
+      c.closePath(); c.fill();
+    }
+    // 受电弓
+    if ((i === 1 || i === 4) && sk.panto !== "none") {
       const px = x0 + carW * 0.5;
       c.strokeStyle = "#3c4350";
       c.lineWidth = 2.5;
       c.beginPath();
-      c.moveTo(px - 1.2 * sc, bodyTop - 0.05 * vs);
-      c.lineTo(px + 0.4 * sc, (bodyTop + wireY) / 2);
-      c.lineTo(px - 0.4 * sc, wireY + 2);
+      if (sk.panto === "diamond") {
+        const mid = (bodyTop + wireY) / 2;
+        c.moveTo(px, bodyTop - 0.05 * vs); c.lineTo(px - 0.9 * sc, mid); c.lineTo(px, wireY + 3);
+        c.lineTo(px + 0.9 * sc, mid); c.closePath();
+      } else {
+        c.moveTo(px - 1.2 * sc, bodyTop - 0.05 * vs);
+        c.lineTo(px + 0.4 * sc, (bodyTop + wireY) / 2);
+        c.lineTo(px - 0.4 * sc, wireY + 2);
+      }
       c.stroke();
       c.fillStyle = "#3c4350";
       c.fillRect(px - 1.1 * sc, wireY, 1.6 * sc, 3);
     }
-    // 车厢连接处（风挡）
+    // 车厢连接处
     if (!rear) {
-      c.fillStyle = "#3b414d";
+      c.fillStyle = sk.glow ? rgba(sk.glow, 0.6) : "#3b414d";
       c.fillRect(x0 - 3, bodyTop + 0.45 * vs, 5, bodyH - 0.6 * vs);
     }
-    // 转向架和车轮
-    [0.17, 0.83].forEach((f) => {
-      const bx = x0 + carW * f;
-      c.fillStyle = "#2b2f38";
-      const bw = Math.max(3 * sc, 0.42 * vs * 4.4);
-      roundRect(c, bx - bw / 2, bodyBot, bw, 0.45 * vs, 3);
-      c.fill();
-      const wr = 0.42 * vs, dx = Math.max(0.95 * sc, wr * 1.15);
-      [-1, 1].forEach((d) => {
-        const wx = bx + d * dx, wy = ty - wr;
-        c.fillStyle = "#1a1d23";
-        c.beginPath(); c.arc(wx, wy, wr, 0, 7); c.fill();
-        c.strokeStyle = "#8c93a0";
-        c.lineWidth = 1.5;
-        const ang = -(s.x / 0.42) % (Math.PI * 2);
-        c.beginPath();
-        c.moveTo(wx + Math.cos(ang) * wr * 0.75, wy + Math.sin(ang) * wr * 0.75);
-        c.lineTo(wx - Math.cos(ang) * wr * 0.75, wy - Math.sin(ang) * wr * 0.75);
-        c.stroke();
-        c.fillStyle = "#8c93a0";
-        c.beginPath(); c.arc(wx, wy, wr * 0.25, 0, 7); c.fill();
-      });
-    });
-    // 车底设备箱
-    c.fillStyle = "#3a3f4b";
-    c.fillRect(x0 + carW * 0.3, bodyBot, carW * 0.4, 0.32 * vs);
 
-    // 车头 LED 目的地显示屏 + 车灯光束
+    // ---------- 走行部：转向架 / 裙板 / 磁悬浮 / 悬浮推进 ----------
+    if (sk.wheels === "bogie" || sk.wheels === "skirt") {
+      [0.17, 0.83].forEach((f) => {
+        const bx = x0 + carW * f;
+        c.fillStyle = "#2b2f38";
+        const bw = Math.max(3 * sc, 0.42 * vs * 4.4);
+        roundRect(c, bx - bw / 2, bodyBot, bw, 0.45 * vs, 3); c.fill();
+        const wr = 0.42 * vs, dx = Math.max(0.95 * sc, wr * 1.15);
+        [-1, 1].forEach((d) => {
+          const wx = bx + d * dx, wy = ty - wr;
+          c.fillStyle = "#1a1d23";
+          c.beginPath(); c.arc(wx, wy, wr, 0, 7); c.fill();
+          c.strokeStyle = sk.rivets ? "#a0815a" : "#8c93a0";
+          c.lineWidth = 1.5;
+          const ang = -(s.x / 0.42) % (Math.PI * 2);
+          c.beginPath();
+          c.moveTo(wx + Math.cos(ang) * wr * 0.75, wy + Math.sin(ang) * wr * 0.75);
+          c.lineTo(wx - Math.cos(ang) * wr * 0.75, wy - Math.sin(ang) * wr * 0.75);
+          c.stroke();
+          c.fillStyle = sk.rivets ? "#a0815a" : "#8c93a0";
+          c.beginPath(); c.arc(wx, wy, wr * 0.25, 0, 7); c.fill();
+        });
+      });
+      c.fillStyle = "#3a3f4b";
+      c.fillRect(x0 + carW * 0.3, bodyBot, carW * 0.4, 0.32 * vs);
+      if (sk.wheels === "skirt") {
+        // 裙板盖住大半个车轮，看起来更流线
+        const sg = c.createLinearGradient(0, bodyBot, 0, ty);
+        sg.addColorStop(0, sk.body[3]); sg.addColorStop(1, sk.body[2]);
+        c.fillStyle = sg;
+        c.fillRect(x0 + (rear ? nose * 0.3 : 0), bodyBot - 1, carW - (front ? nose * 0.3 : 0) - (rear ? nose * 0.3 : 0), (ty - bodyBot) * 0.6);
+        c.fillStyle = sk.glow;
+        c.fillRect(x0 + (rear ? nose * 0.3 : 0), bodyBot + (ty - bodyBot) * 0.6 - 2, carW - (front ? nose * 0.3 : 0) - (rear ? nose * 0.3 : 0), 2);
+      }
+    } else {
+      // 磁悬浮 / 悬浮：没有车轮，车底一条发光带
+      const pulse = 0.65 + 0.35 * Math.sin(now / 160 + i);
+      const gy = bodyBot, gh = o.bodyBot - bodyBot + 0.5 * vs;
+      const lg = c.createLinearGradient(0, gy, 0, gy + gh);
+      lg.addColorStop(0, rgba(sk.glow, 0.85 * pulse)); lg.addColorStop(1, rgba(sk.glow, 0));
+      c.fillStyle = lg;
+      c.fillRect(x0 + (rear ? nose * 0.4 : 2), gy, carW - (front ? nose * 0.4 : 2) - (rear ? nose * 0.4 : 2), gh);
+      c.fillStyle = sk.body[3];
+      c.fillRect(x0 + (rear ? nose * 0.3 : 0), bodyBot - 2, carW - (front ? nose * 0.3 : 0) - (rear ? nose * 0.3 : 0), 0.22 * vs);
+      if (sk.wheels === "hover") {
+        [0.25, 0.75].forEach((f) => {
+          const px = x0 + carW * f;
+          const rg = c.createRadialGradient(px, bodyBot + 0.2 * vs, 0, px, bodyBot + 0.2 * vs, 1.6 * sc);
+          rg.addColorStop(0, rgba("#67e8f9", 0.9 * pulse)); rg.addColorStop(1, rgba("#67e8f9", 0));
+          c.fillStyle = rg;
+          c.beginPath(); c.ellipse(px, bodyBot + 0.2 * vs, 1.6 * sc, 0.35 * vs, 0, 0, 7); c.fill();
+        });
+      }
+    }
+
+    // ---------- 车头显示屏 + 车灯光束 ----------
     if (front) {
       const ex = R;
       const ledW = 3.2 * sc, ledH = 0.32 * vs;
-      const lx = ex - nose * 1.25 - ledW * 0.1, ly = bodyTop + 0.02 * vs + ledH * 0.1;
-      c.fillStyle = "#0b0b0b";
-      roundRect(c, lx - ledW, ly, ledW, ledH, 3);
-      c.fill();
-      c.fillStyle = "#ffb300";
+      const lx = ex - Math.max(nose * 1.25, 1.8 * sc) - ledW * 0.1, ly = bodyTop + 0.02 * vs + ledH * 0.1;
+      const roller = sk.led === "roller";
+      c.fillStyle = roller ? "#f5efdc" : sk.led === "cyan" ? "#03121f" : "#0b0b0b";
+      roundRect(c, lx - ledW, ly, ledW, ledH, 3); c.fill();
+      if (roller) { c.strokeStyle = "#5b4a3a"; c.lineWidth = 1.5; c.stroke(); }
+      c.fillStyle = roller ? "#1f1f1f" : sk.led === "cyan" ? "#22d3ee" : "#ffb300";
       c.font = `bold ${Math.max(9, ledH * 0.75)}px "PingFang SC","Microsoft YaHei",sans-serif`;
       c.textAlign = "center"; c.textBaseline = "middle";
       T(c, `${line.id}号线 ${terminal}`, lx - ledW / 2, ly + ledH / 2 + 1, ledW - 6);
-      if (s.v > 0.3) {
+      if (moving) {
+        const col = sk.led === "cyan" ? "207,250,254" : "255,250,210";
         const beam = c.createLinearGradient(ex, 0, ex + 14 * sc, 0);
-        beam.addColorStop(0, "rgba(255,250,210,.35)");
-        beam.addColorStop(1, "rgba(255,250,210,0)");
+        beam.addColorStop(0, `rgba(${col},.35)`); beam.addColorStop(1, `rgba(${col},0)`);
         c.fillStyle = beam;
         c.beginPath();
-        c.moveTo(ex, bodyBot - 0.6 * vs);
-        c.lineTo(ex + 14 * sc, bodyBot - 1.6 * vs);
-        c.lineTo(ex + 14 * sc, ty + 0.2 * vs);
-        c.lineTo(ex, bodyBot - 0.35 * vs);
-        c.closePath();
-        c.fill();
+        c.moveTo(ex, bodyBot - 0.6 * vs); c.lineTo(ex + 14 * sc, bodyBot - 1.6 * vs);
+        c.lineTo(ex + 14 * sc, ty + 0.2 * vs); c.lineTo(ex, bodyBot - 0.35 * vs);
+        c.closePath(); c.fill();
       }
     }
   }
@@ -685,61 +787,13 @@ function drawTrain(c, W, H, s, o) {
   c.fillStyle = "#00e676";
   c.strokeStyle = "#0b3d23";
   c.lineWidth = 2;
-  const ay = bodyTop - 0.55 * vs - 14;
+  const ay = o.bodyTop - 0.55 * vs - 14;
   c.beginPath();
   c.moveTo(hx, ay + 14); c.lineTo(hx - 10, ay); c.lineTo(hx + 10, ay);
   c.closePath(); c.fill(); c.stroke();
 }
 
-// 涂装装饰（在车体裁剪区域内画）
-function drawDeco(c, deco, d) {
-  if (!deco) return;
-  const { x0, carW, i, bodyTop, bodyBot, winTop, winBot, vs, sc, front, R } = d;
-  if (deco === "stars") {
-    for (let k = 0; k < 26; k++) {
-      const x = x0 + carW * ((k * 0.381 + i * 0.17) % 1);
-      const y = bodyTop + (bodyBot - bodyTop) * ((k * 0.613 + i * 0.29) % 1);
-      if (y > winTop - 2 && y < winBot + 2) continue;
-      const r = k % 5 === 0 ? 2.4 : 1.3;
-      c.fillStyle = k % 7 === 0 ? "#ffd54f" : "#ffffff";
-      c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
-    }
-  } else if (deco === "panda") {
-    c.fillStyle = "#1d1d1d";
-    [0.26, 0.74].forEach((f) => {
-      c.beginPath();
-      c.ellipse(x0 + carW * f, bodyBot - 0.25 * vs, carW * 0.08, 0.3 * vs, 0, 0, 7);
-      c.fill();
-    });
-    if (front) {
-      // 熊猫眼圈和耳朵
-      c.beginPath(); c.ellipse(R - 0.9 * sc, bodyTop + 0.55 * vs, 0.35 * sc, 0.22 * vs, -0.4, 0, 7); c.fill();
-      c.beginPath(); c.arc(R - 1.8 * sc, bodyTop + 0.02 * vs, 0.22 * vs, 0, 7); c.fill();
-    }
-  } else if (deco === "fu") {
-    const cx = x0 + carW * 0.5, cy = (bodyTop + winTop) / 2 + 0.05 * vs, r = Math.max(6, 0.22 * vs);
-    c.save();
-    c.translate(cx, cy); c.rotate(Math.PI / 4);
-    c.fillStyle = "#ffd54f"; c.fillRect(-r, -r, r * 2, r * 2);
-    c.restore();
-    c.fillStyle = "#c62828";
-    c.font = `900 ${r * 1.3}px "PingFang SC","Microsoft YaHei",sans-serif`;
-    c.textAlign = "center"; c.textBaseline = "middle";
-    T(c, "福", cx, cy + 1);
-  } else if (deco === "fish") {
-    for (let k = 0; k < 3; k++) {
-      const fx = x0 + carW * (0.2 + k * 0.3), fy = bodyBot - (0.35 + (k % 2) * 0.2) * vs, fr = 0.18 * vs;
-      c.fillStyle = ["#ffb74d", "#fff176", "#f48fb1"][(k + i) % 3];
-      c.beginPath(); c.ellipse(fx, fy, fr * 1.5, fr, 0, 0, 7); c.fill();
-      c.beginPath(); c.moveTo(fx - fr * 1.3, fy); c.lineTo(fx - fr * 2.4, fy - fr); c.lineTo(fx - fr * 2.4, fy + fr); c.closePath(); c.fill();
-      c.fillStyle = "#1d2a4d"; c.beginPath(); c.arc(fx + fr * 0.8, fy - fr * 0.2, fr * 0.18, 0, 7); c.fill();
-    }
-  } else if (deco === "rainbow") {
-    c.fillStyle = "rgba(255,255,255,.0)";
-  }
-}
-
-// 车库里的涂装预览：画一节车头
+// 列车进化里的车型预览：画一节车头
 export function drawTrainPreview(c, W, H, skin, line) {
   c.clearRect(0, 0, W, H);
   const sc = W / (CAR_LEN * 1.15), vs = H / 4.6;
