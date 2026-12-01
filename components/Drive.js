@@ -142,13 +142,13 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     setDoorMsg("");
     setCanClose(false);
     setLateRun(false);
-    sfx.doorClose();
     releaseAll();
-    // 自动驾驶：只简单报一下下一站，马上开
+    // 自动驾驶：安安静静地开，只在屏幕上写下一站（不响铃、不说话，免得每隔几秒吵一次）
     if (auto) {
-      announce({ zh: `自动驾驶中，下一站${seg.to}`, en: null });
+      setBanner({ zh: `自动驾驶中，下一站 ${seg.to}`, en: null });
       return;
     }
+    sfx.doorClose();
     // 语音顺序：先告诉小朋友怎么做（等红灯），绿灯亮了再说“出发”和报站
     say(segIdx === 0 && !escort ? "前面的信号灯是红灯，先等一等！看上面的数字倒数，变成绿灯再按住绿色的加速按钮出发。" : "红灯，等一等，绿灯亮了再出发！", { interrupt: true });
     g.current.said.add("go");
@@ -195,8 +195,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
       finalize();
       return;
     }
-    sfx.chime();
     if (auto) { releaseAll(); openDoors(); return; }
+    sfx.chime();
     if (!s.called) announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
     releaseAll();
     openDoors();
@@ -238,7 +238,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     } else {
       s.pending.lateBonus = !!(s.late && s.late.inside);
     }
-    sfx.doorClose();
+    if (!auto) sfx.doorClose();
     releaseAll();
     s.phase = "closing";
     setPhase("closing");
@@ -319,6 +319,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     let W = 0, H = 0, raf = 0, prev = performance.now();
 
     const resize = () => {
+      if (!wrapRef.current) return; // 已经切到下一站（组件卸载）时，迟到的尺寸回调直接忽略
       const r = wrapRef.current.getBoundingClientRect();
       const d = window.devicePixelRatio || 1;
       W = r.width; H = r.height;
@@ -333,6 +334,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
     const step = (dt, now) => {
       const s = g.current;
+      const frameDt = dt;
       if (auto) dt *= AUTO_TIME;
       const inp = input.current;
       // 自动驾驶：一直加速，到刚好能停准的距离就刹车
@@ -414,6 +416,9 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         s.v = Math.max(0, Math.min(vm, s.v + a * dt));
         if (s.phase === "run") s.maxV = Math.max(s.maxV, s.v);
         s.x += s.v * dt;
+        // 画面用的位置：自动驾驶快进时隧道只按正常速度滚动，不然管片、灯光会疯狂闪烁
+        // （快进只在离车站很远时才有，车站不在画面里，切回真实位置时看不出跳动）
+        s.dispX = auto && s.ff ? (s.dispX ?? s.x) + s.v * frameDt * 1.5 : s.x;
         if (s.phase === "run") s.t += dt;
         const remain = seg.len - s.x;
         // 施工区限速 40
@@ -438,7 +443,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           // 列车进站时就播报到站（站台长约 120 米）
           if (!s.called && remain < 150) {
             s.called = true;
-            if (auto) announce({ zh: `${seg.to}到了`, en: null });
+            if (auto) setBanner({ zh: `${seg.to} 到了`, en: null });
             else announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
           }
           if (remain < -lv.tol) { s.phase = "missed"; setPhase("missed"); }
@@ -517,7 +522,11 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
     const draw = () => {
       const s = g.current;
-      drawScene(c, W, H, s, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0 });
+      // refH：按屏幕大小定画面比例，下面面板高度变化时画面不会忽大忽小
+      // （只有画面被压得很矮时才跟着缩小，免得列车被截掉）
+      const refH = Math.min(H * 1.3, window.innerHeight * 0.57);
+      const view = s.dispX !== undefined && s.dispX !== s.x ? { ...s, x: s.dispX } : s;
+      drawScene(c, W, H, view, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0, refH, calm: auto });
     };
 
     const frame = (now) => {
@@ -584,13 +593,13 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           <small>下一站</small>
           <b>{seg.to}</b>
         </div>
-        <div className="pax-chip" title="车上乘客">
+        {!auto && <div className="pax-chip" title="车上乘客">
           <span className="pax-icon">👥</span>
           <b>{onboard}</b><small>人</small>
-        </div>
+        </div>}
       </div>
 
-      <div className="route">
+      {!auto && <div className="route">
         <div className="route-line" />
         {trip.names.map((n, i) => (
           <div key={i} className={"stop" + (i <= segIdx ? " done" : "") + (i === segIdx + 1 ? " cur" : "")}>
@@ -598,7 +607,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
             <span className="stop-name">{n}</span>
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="pis">
         <span className="pis-icon">📢</span>
@@ -608,7 +617,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         </div>
       </div>
 
-      {!card && (
+      {!card && !auto && (
         <div className="dash">
           <div className={"gauge" + (hud.over ? " over" : "")}>
             <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -739,7 +748,18 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         </div>
       ) : auto ? (
         <div className="console auto">
-          <div className="auto-banner">🤖 自动驾驶中 <small>{phase === "open" || phase === "closing" ? "乘客上下车…" : `⏩ 开往 ${seg.to}`}</small></div>
+          <div className="auto-card">
+            <div className="auto-title">🤖 自动驾驶中{escort && escort.badge ? <span className="esc-chip">{escort.badge}</span> : null}</div>
+            <div className="ap-row">
+              <span className="ap-from">{seg.from}</span>
+              <div className="ap-bar">
+                <div className="ap-fill" style={{ width: `${prog}%` }} />
+                <span className="ap-train" style={{ left: `${prog}%` }}>🚇</span>
+              </div>
+              <span className="ap-to">{seg.to}</span>
+            </div>
+            <small className="auto-sub">{phase === "open" || phase === "closing" ? "到站了，乘客上下车…" : "中间的站自动开，坐好扶稳就行～"}</small>
+          </div>
         </div>
       ) : phase === "open" || phase === "closing" ? (
         <div className="console doors">
