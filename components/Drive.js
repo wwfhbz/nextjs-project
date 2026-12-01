@@ -22,6 +22,10 @@ const EVENTS = {
 // 真实站间距动辄一两公里，区间中段自动 3 倍速快进（速度表照常显示真实车速），离站台 450 米恢复正常
 const FF_SPEED = 3;
 const FF_UNTIL = 450;
+// 换乘挑战里的自动驾驶：整体 6 倍速，区间中段再 10 倍快进（共 60 倍），离站 250 米恢复。每站大约 3 秒
+const AUTO_TIME = 6;
+const AUTO_FF_SPEED = 10;
+const AUTO_FF_UNTIL = 250;
 
 const CN_NUM = "零一二三四五六七八九";
 const EN_NUM = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -74,8 +78,10 @@ function parTime(len, vm) {
 }
 
 // 驾驶画面：负责一位小司机的一整趟行程
-// startPax / startCombo：换乘第二段接着上一段的乘客和连击
-export default function Drive({ line, trip, player, onFinish, onQuit, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0 }) {
+// startPax / startCombo：接着上一段的乘客和连击
+// escort（换乘挑战）：{ auto: 自动驾驶这一站, nextLabel: 结算按钮上的字, badge: 乘客和目的地 }
+export default function Drive({ line, trip, player, onFinish, onQuit, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null }) {
+  const auto = !!(escort && escort.auto);
   const lv = LEVELS[line.level];
   const vm = lv.vmax / 3.6;
   const wrapRef = useRef(null);
@@ -132,6 +138,11 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     setLateRun(false);
     sfx.doorClose();
     releaseAll();
+    // 自动驾驶：只简单报一下下一站，马上开
+    if (auto) {
+      announce({ zh: `自动驾驶中，下一站${seg.to}`, en: null });
+      return;
+    }
     // 语音顺序：先告诉小朋友怎么做，再播报站点信息
     say(segIdx === 0 ? "小司机，按住右边绿色的加速按钮，出发啦！" : "按住绿色的加速按钮，发车！", { interrupt: true });
     g.current.said.add("go");
@@ -169,6 +180,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
       return;
     }
     sfx.chime();
+    if (auto) { releaseAll(); openDoors(); return; }
     if (!s.called) announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
     releaseAll();
     openDoors();
@@ -182,7 +194,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     s.lateWill = seg.late;
     setPhase("open");
     setDoorMsg("车门打开了，乘客正在上下车…");
-    say("停稳啦！车门打开了，乘客正在上下车。", { interrupt: true });
+    if (!auto) say("停稳啦！车门打开了，乘客正在上下车。", { interrupt: true });
   }
 
   // 区间小事件：按按钮处理
@@ -224,7 +236,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     const s = g.current;
     const p = s.pending;
     const before = onboard;
-    const out = stopOutcome(before, combo, p);
+    // 自动驾驶的站：乘客和连击都不变（不是小司机自己开的）
+    const out = auto ? { alight: 0, board: 0, onboard: before, combo, mult: 1 } : stopOutcome(before, combo, p);
     // 特殊乘客：做到了送感谢卡和金币（不影响乘客人数，所以不影响排行榜）
     const vipOk = !!(p.vip && VIPS[p.vip].check({ ...p, bonus: p.bonus }));
     const r = { ...p, before, ...out, vipOk, coins: out.board + (vipOk ? VIP_COINS : 0) };
@@ -233,12 +246,14 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     s.phase = "done";
     setPhase("done");
     setCard(r);
+    // 自动驾驶的站不出结算卡，直接交给换乘挑战
+    if (auto) { onFinish(results.current); return; }
     if (!p.missed) setTimeout(() => (p.stars === 3 ? sfx.perfect() : sfx.good()), 200);
     // 读出这一站的结果
     const parts = [p.missed ? "冲过站啦" : p.title.replace(/！/g, ""), `上来${out.board}位乘客`];
     if (out.mult > 1) parts.push(`连击${out.combo}`);
     if (p.vip) parts.push(vipOk ? VIPS[p.vip].thanks.replace(/^[^：]*：/, `${VIPS[p.vip].name.replace(/（.*）/, "")}说，`) : `没做到${VIPS[p.vip].name.replace(/（.*）/, "")}的要求，下次加油`);
-    parts.push(segIdx === trip.segs.length - 1 ? "按绿色按钮看成绩" : "按绿色按钮发车");
+    parts.push(escort ? "按绿色按钮继续" : segIdx === trip.segs.length - 1 ? "按绿色按钮看成绩" : "按绿色按钮发车");
     say(parts.join("，") + "。");
   }
 
@@ -301,11 +316,20 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
     const step = (dt, now) => {
       const s = g.current;
+      if (auto) dt *= AUTO_TIME;
       const inp = input.current;
+      // 自动驾驶：一直加速，到刚好能停准的距离就刹车
+      if (auto && (s.phase === "ready" || s.phase === "run")) {
+        const remain = seg.len - s.x, stopD = (s.v * s.v) / (2 * BRK);
+        const brake = remain - stopD < 1.2;
+        inp.acc = now - s.readyAt > 400 && !brake;
+        inp.brk = brake && s.v > 0;
+      }
+      if (auto && s.phase === "open" && s.canClose) act.current.closeDoor();
       if (s.phase === "ready" && inp.acc) { s.phase = "run"; setPhase("run"); }
-      if (s.phase === "ready" && now - s.readyAt > 9000) voice("nudge", "按住右边绿色的加速按钮，列车就出发啦！");
+      if (!auto && s.phase === "ready" && now - s.readyAt > 9000) voice("nudge", "按住右边绿色的加速按钮，列车就出发啦！");
       // 第一站快到时，教一下怎么看对准条
-      if (s.phase === "run" && segIdx === 0 && seg.len - s.x < 60) voice("aim", "看上面的长条，让小圆点停在绿色里面，就是停准啦！");
+      if (!escort && s.phase === "run" && segIdx === 0 && seg.len - s.x < 60) voice("aim", "看上面的长条，让小圆点停在绿色里面，就是停准啦！");
       if (s.phase === "run" || s.phase === "missed") {
         const realDt = dt;
         const lim0 = seg.limit;
@@ -338,12 +362,12 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         }
         // 快进：限速区、施工区、小事件附近都不快进
         // 出站前不快进：让小朋友看清列车驶出车站
-        s.ff = s.phase === "run" && seg.len - s.x > FF_UNTIL && s.x > STATION_AHEAD + 10 &&
+        s.ff = s.phase === "run" && seg.len - s.x > (auto ? AUTO_FF_UNTIL : FF_UNTIL) && s.x > STATION_AHEAD + 10 &&
           !(lim0 && s.x > lim0.from - 250 && s.x < lim0.to) &&
           !s.ev &&
           !(zone && s.x > zone.from - 250 && s.x < zone.to) &&
           !(seg.event && !s.evStarted && seg.event.at - s.x < 250);
-        if (s.ff) dt *= FF_SPEED;
+        if (s.ff) dt *= auto ? AUTO_FF_SPEED : FF_SPEED;
         let a = 0;
         if (s.phase === "missed" || inp.brk) a = -BRK;
         else if (inp.acc) a = ACC * (1 - Math.pow(s.v / vm, 3) * 0.7);
@@ -369,13 +393,14 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           const lim = seg.limit;
           if (lim && s.x > lim.from && s.x < lim.to && s.v * 3.6 > lim.kmh + 2) {
             s.over += dt;
-            voice("over", "超速啦！看到限速牌要慢一点！", { interrupt: true });
+            if (!auto) voice("over", "超速啦！看到限速牌要慢一点！", { interrupt: true });
             if (now > s.warnAt) { sfx.warn(); s.warnAt = now + 400; }
           }
           // 列车进站时就播报到站（站台长约 120 米）
           if (!s.called && remain < 150) {
             s.called = true;
-            announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
+            if (auto) announce({ zh: `${seg.to}到了`, en: null });
+            else announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
           }
           if (remain < -lv.tol) { s.phase = "missed"; setPhase("missed"); }
           else if (s.v === 0) {
@@ -412,7 +437,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         if (s.boardAnim >= 1 && !s.canClose) {
           s.canClose = true;
           setCanClose(true);
-          if (!s.lateWill) say("乘客上完啦，按橙色的关门按钮。");
+          if (!s.lateWill && !auto) say("乘客上完啦，按橙色的关门按钮。");
         }
       } else if (s.phase === "closing") {
         s.door = Math.max(0, s.door - dt * 1.4);
@@ -442,7 +467,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         else if (s.work && s.x > s.work.from - 200 && s.x < s.work.to) alert = { text: "🚧 施工区，限速 40", kind: "warn" };
         setHud({
           kmh: Math.round(s.v * 3.6), dist: Math.max(0, Math.round(toStation)), hint,
-          tip: s.phase === "ready" ? "按住【加速】发车！" : s.tip, limit, ff: s.ff,
+          tip: auto ? (s.phase === "ready" ? "自动发车…" : "") : s.phase === "ready" ? "按住【加速】发车！" : s.tip, limit, ff: s.ff,
           over: over && s.x > lim.from,
           off: Math.abs(toStation) < 60 ? -toStation : null,
           alert, evLeft: s.ev ? s.ev.left : 0,
@@ -576,6 +601,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           <div className="panel-mid">
             {status ? (
               <div className={"status" + (phase === "missed" || doorMsg.startsWith("哎呀") ? " bad" : "") + (doorPhase ? " door" : "") + (!doorPhase && hud.alert ? " alert-" + hud.alert.kind : "")}>{status}</div>
+            ) : auto ? (
+              <div className="status">🤖 自动驾驶 · 还有 <b>{hud.dist}</b> 米到 <b>{seg.to}</b></div>
             ) : hud.off !== null ? (
               <div className="status ok">停在<b>亮绿区</b> = 精准停车，多上乘客！</div>
             ) : (
@@ -600,8 +627,9 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
             )}
           </div>
 
-          {(hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip) && (
+          {(hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip || escort) && (
             <div className="badges">
+              {escort && <div className="esc-chip">{escort.badge}</div>}
               {combo > 0 && <div className="combo">🔥 连击 {combo}</div>}
               {seg.vip && <div className="vip-chip" title={VIPS[seg.vip].name}>{VIPS[seg.vip].icon} {VIPS[seg.vip].need}</div>}
               {hud.limit && <div className={"limit" + (hud.over ? " over" : "")}><b>{hud.limit}</b></div>}
@@ -665,7 +693,11 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
             <span className="sum">驾驶分 <b>{card.total}</b></span>
             {card.coins > 0 && <span className="coins">🪙 金币 <b>+{card.coins}</b></span>}
           </div>
-          <button className="big go sh-btn" {...tap("next", next)}>{last ? "看成绩 🏁" : "发车 ▶"}</button>
+          <button className="big go sh-btn" {...tap("next", next)}>{escort ? escort.nextLabel : last ? "看成绩 🏁" : "发车 ▶"}</button>
+        </div>
+      ) : auto ? (
+        <div className="console auto">
+          <div className="auto-banner">🤖 自动驾驶中 <small>{phase === "open" || phase === "closing" ? "乘客上下车…" : `⏩ 开往 ${seg.to}`}</small></div>
         </div>
       ) : phase === "open" || phase === "closing" ? (
         <div className="console doors">
