@@ -1,6 +1,7 @@
 // 驾驶画面绘制：6 节编组 B 型地铁列车、隧道、车站、站台门
 import { drawMural } from "./murals";
 import { themeFor, variantFor } from "../lib/stationThemes";
+import { VIPS } from "../lib/vips";
 
 // 坐标：水平方向以“米”为单位沿轨道，车头位置 = s.x；垂直方向按车高 3.8 米缩放
 
@@ -559,6 +560,21 @@ function drawSceneInner(c, W, H, s, o) {
       if (n % 2 === 0) person(c, walk(door + 0.9 * sc + big * 0.15), foot + 2 - t * 0.5 * vs, big * 0.78, LOOKS[(n + 3) % LOOKS.length]);
       c.globalAlpha = 1;
     });
+    // 特殊乘客：发车前在出发站车门口等着，头顶一个大图标；发车后就上车了
+    if (mark === 0 && seg.vip && s.phase === "ready") {
+      const doors = doorCenters(mark);
+      const target = doors.reduce((best, m) => (Math.abs(X(m) - W * 0.42) < Math.abs(X(best) - W * 0.42) ? m : best), doors[0]);
+      const vx = X(target) + 1.2 * sc;
+      const bob = Math.sin(now / 300) * 3;
+      person(c, vx, foot, big * 1.05, { body: "#facc15", legs: "#1e3a8a", hair: "#9ca3af" });
+      const r = clamp(vs * 0.65, 18, 34), by = foot - big * 1.05 - r * 1.25 + bob;
+      c.fillStyle = "#fff"; c.strokeStyle = "#f59e0b"; c.lineWidth = 3;
+      c.beginPath(); c.arc(vx, by, r, 0, 7); c.fill(); c.stroke();
+      c.beginPath(); c.moveTo(vx - 5, by + r - 1); c.lineTo(vx + 5, by + r - 1); c.lineTo(vx, by + r + 8); c.closePath(); c.fill();
+      c.font = `${r * 1.15}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      T(c, VIPS[seg.vip].icon, vx, by + 2);
+    }
     // 最后一刻跑来的乘客：从站台后面跑向车门
     if (dest && s.late) {
       const doors = doorCenters(mark);

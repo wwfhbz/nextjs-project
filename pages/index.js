@@ -3,11 +3,15 @@ import { useEffect, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
 import { say, setMuted, sfx } from "../lib/sound";
-import { ACHIEVEMENTS, dailyPlan, equipSkin, evolve, loadProgress, recordTrip, todayKey } from "../lib/progress";
+import { ACHIEVEMENTS, addPuzzleSolved, dailyPlan, equipSkin, evolve, loadProgress, recordTrip, saveLevel, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate, WRONG_DOOR_PENALTY } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
 import { makePoster } from "../lib/poster";
+import { CHAPTERS, LEVEL_LIST, STAR_COINS, evalLevel, levelPlan, rankByStars } from "../lib/levels";
+import { makePuzzle, linesAt } from "../lib/transfer";
+import { VIPS, VIP_ORDER } from "../lib/vips";
+import NetMap from "../components/NetMap";
 import { apiEnabled, fetchDaily, submitDaily } from "../lib/api";
 
 const LENGTHS = [
@@ -67,6 +71,9 @@ export default function Home() {
   const [today, setToday] = useState(null);
   const [globalTop, setGlobalTop] = useState(null); // 今日挑战全网排行
   const [myRanks, setMyRanks] = useState({}); // { 玩家序号: { rank, total } }
+  // 闯关 / 换乘谜题：{ kind: "level" | "puzzle", level, puzzle, firstTry, wrong: [], leg, legResults, outcome }
+  const [mission, setMission] = useState(null);
+  const [runId, setRunId] = useState(0);
 
   useEffect(() => {
     setBoard(loadBoard());
@@ -80,8 +87,21 @@ export default function Home() {
   const boardId = daily ? `daily-${daily.key}` : line ? `${line.id}-${stops}` : "";
   const players = pk ? names : names.slice(0, 1);
 
+  // 开始跑一趟（自由模式、每日挑战、关卡、换乘两段都走这里）
+  function beginRun(nextLine, nextTrip) {
+    if (nextLine) setLine(nextLine);
+    if (nextTrip) setTrip(nextTrip);
+    setFresh([]);
+    setMyRanks({});
+    setAll([]);
+    setTurn(0);
+    setRunId((n) => n + 1);
+    setScreen("play");
+  }
+
   function start() {
     sfx.unlock();
+    setMission(null);
     if (daily) {
       setTrip(buildTrip(daily.line, daily.startIndex, daily.dir, daily.stops));
     } else {
@@ -103,6 +123,7 @@ export default function Home() {
   }
 
   function finish(results) {
+    if (mission) return finishMission(results);
     const list = [...all, results];
     setAll(list);
     const got = recordTrip(line, trip, results, daily && daily.key, players[turn] || "小司机");
@@ -135,6 +156,97 @@ export default function Home() {
   }
 
   const top = (board[boardId] || []).slice(0, 5);
+
+  // ---------- 闯关 / 换乘谜题 ----------
+  const legPlan = (pz, k) => {
+    const L = LINES.find((l) => l.id === pz.legs[k].line);
+    const g = pz.legs[k];
+    return { line: L, trip: buildTrip(L, g.startIndex, g.dir, g.stops) };
+  };
+  function openLevel(level) {
+    sfx.unlock();
+    setPk(false);
+    setDaily(null);
+    if (level.puzzle) {
+      setMission({ kind: "level", level, puzzle: makePuzzle(level.puzzle), firstTry: true, wrong: [], leg: 0, legResults: [] });
+      setScreen("puzzle");
+      return;
+    }
+    const plan = levelPlan(level);
+    setLine(plan.line);
+    setTrip(plan.trip);
+    setMission({ kind: "level", level, leg: 0, legResults: [] });
+    setScreen("levelIntro");
+    say(`第${level.id}关，${level.title}。一颗星：${level.goals[0].text}。两颗星：${level.goals[1].text}。三颗星：${level.goals[2].text}。`, { interrupt: true });
+  }
+  function openPuzzle() {
+    sfx.unlock();
+    setPk(false);
+    setDaily(null);
+    setMission({ kind: "puzzle", puzzle: makePuzzle(Date.now() % 100000), firstTry: true, wrong: [], leg: 0, legResults: [] });
+    setScreen("puzzle");
+  }
+  useEffect(() => {
+    if (screen !== "puzzle" || !mission || !mission.puzzle || mission.wrong.length) return;
+    const pz = mission.puzzle;
+    say(`换乘谜题：要从${pz.A}去${pz.B}。${pz.A}在${pz.x}号线，${pz.B}在${pz.y}号线。要在哪一站换乘呢？点一点黄色的圆圈。`, { interrupt: true });
+  }, [screen, mission && mission.puzzle]);
+  function pickTransfer(name) {
+    const pz = mission.puzzle;
+    if (name === pz.T) {
+      sfx.win();
+      setProgress(addPuzzleSolved());
+      say(`答对啦！${pz.T}同时在${pz.x}号线和${pz.y}号线上。我们先坐${pz.x}号线到${pz.T}，再换${pz.y}号线。出发！`, { interrupt: true });
+      setMission({ ...mission, solved: true });
+      setTimeout(() => {
+        const plan = legPlan(pz, 0);
+        setMission((m) => ({ ...m, leg: 0, legResults: [] }));
+        beginRun(plan.line, plan.trip);
+      }, 2200);
+    } else {
+      sfx.miss();
+      say(`不对哦，${name}不在${linesAt(name).includes(pz.x) ? pz.y : pz.x}号线上。换乘站要同时在${pz.x}号线和${pz.y}号线上，再找找！`, { interrupt: true });
+      setMission({ ...mission, firstTry: false, wrong: [...mission.wrong, name] });
+    }
+  }
+  function finishMission(results) {
+    const got = recordTrip(line, trip, results, null, players[0] || "小司机");
+    if (got.length) setFresh((f) => [...f, ...got]);
+    // 换乘：第一段开完，去换乘
+    if (mission.puzzle && mission.leg === 0) {
+      setMission({ ...mission, leg: 1, legResults: results });
+      setProgress(loadProgress());
+      setScreen("transfer");
+      const pz = mission.puzzle;
+      say(`到${pz.T}啦！现在下车换乘${pz.y}号线，开往${pz.B}。`, { interrupt: true });
+      return;
+    }
+    const rs = [...mission.legResults, ...results];
+    setAll([rs]);
+    let outcome = null;
+    if (mission.kind === "level") {
+      const ev = evalLevel(mission.level, rs, { firstTry: mission.firstTry });
+      const saved = saveLevel(mission.level.id, ev.stars, STAR_COINS);
+      if (saved.fresh.length) setFresh((f) => [...f, ...saved.fresh]);
+      outcome = { ...ev, gainedCoins: saved.coins };
+      say(ev.stars ? `过关啦！你拿到了${ev.stars}颗星！` : "差一点点，再试一次吧！", { interrupt: true });
+      ev.stars ? sfx.win() : sfx.miss();
+    } else {
+      sfx.win();
+      say(`到达${mission.puzzle.B}啦！车上一共有${pax(rs)}位乘客！`, { interrupt: true });
+    }
+    setMission({ ...mission, outcome, legResults: rs });
+    setProgress(loadProgress());
+    setScreen("result");
+  }
+  function continueTransfer() {
+    const plan = legPlan(mission.puzzle, 1);
+    beginRun(plan.line, plan.trip);
+  }
+  const nextLevel = mission && mission.level && LEVEL_LIST.find((l) => l.id === mission.level.id + 1);
+  const starsTotal = totalStars(progress);
+  const rank = rankByStars(starsTotal);
+  const unlocked = (lv) => lv.id === 1 || ((progress && progress.levels[lv.id - 1]) || 0) > 0;
 
   function openDaily() {
     sfx.unlock();
@@ -182,6 +294,25 @@ export default function Home() {
             <h1 className="logo">地铁冲冲冲！</h1>
             <p className="sub">当一回合肥地铁小司机：精准停车接乘客，看谁的车上人最多！</p>
           </header>
+
+          <div className="mission-cards">
+            <button className="mission-card levels-card" onClick={() => { sfx.unlock(); setScreen("levels"); }}>
+              <span className="mc-icon">🗺️</span>
+              <span className="mc-body">
+                <b>闯关模式</b>
+                <span>24 关 · 已拿 ⭐ {starsTotal} / 72 · {rank.icon} {rank.name}</span>
+              </span>
+              <span className="lc-go">▶</span>
+            </button>
+            <button className="mission-card puzzle-card" onClick={openPuzzle}>
+              <span className="mc-icon">🧩</span>
+              <span className="mc-body">
+                <b>换乘谜题</b>
+                <span>看线路图找换乘站，再开两条线</span>
+              </span>
+              <span className="lc-go">▶</span>
+            </button>
+          </div>
 
           {today && (
             <div className="quick three">
@@ -333,9 +464,11 @@ export default function Home() {
       )}
 
       {screen === "play" && (
-        <Drive key={turn} line={line} trip={trip} player={players[turn] || "小司机"}
-          onFinish={finish} onQuit={() => setScreen("setup")} muted={mute} onMute={() => setMute(!mute)}
-          skin={skinById(progress && progress.skin)} />
+        <Drive key={`${runId}-${turn}`} line={line} trip={trip} player={players[turn] || "小司机"}
+          onFinish={finish} onQuit={() => setScreen(mission ? (mission.kind === "level" ? "levels" : "home") : "setup")}
+          muted={mute} onMute={() => setMute(!mute)} skin={skinById(progress && progress.skin)}
+          startPax={mission && mission.leg === 1 ? pax(mission.legResults) : START_PASSENGERS}
+          startCombo={mission && mission.leg === 1 ? (mission.legResults[mission.legResults.length - 1].combo || 0) : 0} />
       )}
 
       {screen === "handover" && (
@@ -349,7 +482,24 @@ export default function Home() {
 
       {screen === "result" && (
         <div className="page result">
-          <h1 className="logo small">🏁 行程结束</h1>
+          <h1 className="logo small">{mission && mission.level ? `第 ${mission.level.id} 关 · ${mission.level.title}` : "🏁 行程结束"}</h1>
+          {mission && mission.outcome && (
+            <div className="level-result">
+              <div className="big-stars">
+                {[0, 1, 2].map((i) => <span key={i} className={i < mission.outcome.stars ? "on" : ""} style={{ animationDelay: `${i * 0.35}s` }}>★</span>)}
+              </div>
+              <ul className="goal-list">
+                {mission.level.goals.map((g, i) => (
+                  <li key={i} className={mission.outcome.got[i] ? "ok" : ""}>{mission.outcome.got[i] ? "✅" : "⬜"} {"⭐".repeat(i + 1)} {g.text}</li>
+                ))}
+              </ul>
+              {mission.outcome.gainedCoins > 0 && <p className="note">新拿到的星星奖励：🪙 +{mission.outcome.gainedCoins}</p>}
+            </div>
+          )}
+          {mission && mission.puzzle && (
+            <p className="note center-note">🧩 换乘路线：{mission.puzzle.A} →（{mission.puzzle.x}号线）→ <b>{mission.puzzle.T}</b> 换乘 →（{mission.puzzle.y}号线）→ {mission.puzzle.B}
+              {mission.firstTry ? " · 一次答对！" : ""}</p>
+          )}
           {pk && (() => {
             const d = beats(all[0], all[1]);
             return <p className="winner">{d === 0 ? "🤝 平局！两位都很棒" : `🎉 ${d > 0 ? players[0] : players[1]} 获胜！`}</p>;
@@ -391,16 +541,126 @@ export default function Home() {
             ))}
           </div>
           {daily && globalTop && <GlobalBoard data={globalTop} />}
-          <div className="panel">
-            <h3>🏆 {daily ? `今日挑战 ${daily.key}` : `${line.name} · ${stops} 站`} 本机排行榜</h3>
-            <ol className="board">
-              {top.map((e, i) => <li key={i}><span className="medal">{["🥇", "🥈", "🥉"][i] || i + 1}</span><span>{e.name}</span><b>{e.passengers} 人</b></li>)}
-            </ol>
+          {!mission && (
+            <div className="panel">
+              <h3>🏆 {daily ? `今日挑战 ${daily.key}` : `${line.name} · ${stops} 站`} 本机排行榜</h3>
+              <ol className="board">
+                {top.map((e, i) => <li key={i}><span className="medal">{["🥇", "🥈", "🥉"][i] || i + 1}</span><span>{e.name}</span><b>{e.passengers} 人</b></li>)}
+              </ol>
+            </div>
+          )}
+          {mission && mission.kind === "level" ? (
+            <div className="row">
+              {nextLevel && mission.outcome && mission.outcome.stars > 0 && <button className="big go" onClick={() => openLevel(nextLevel)}>下一关 ▶</button>}
+              <button className="big alt" onClick={() => openLevel(mission.level)}>再试一次 🔁</button>
+              <button className="big alt" onClick={() => setScreen("levels")}>关卡地图 🗺️</button>
+            </div>
+          ) : mission ? (
+            <div className="row">
+              <button className="big go" onClick={openPuzzle}>再来一题 🧩</button>
+              <button className="big alt" onClick={() => setScreen("home")}>回到首页 🏠</button>
+            </div>
+          ) : (
+            <div className="row">
+              <button className="big go" onClick={start}>再来一次 🔁</button>
+              <button className="big alt" onClick={() => setScreen("home")}>回到首页 🏠</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {screen === "levels" && progress && (
+        <div className="page levels">
+          <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
+          <h1 className="logo small">🗺️ 闯关模式</h1>
+          <div className="rank-bar">
+            <span className="rank-badge">{rank.icon} {rank.name}</span>
+            <span>⭐ {starsTotal} / 72</span>
+            {rank.next && <span className="rank-next">再拿 {rank.next - starsTotal} 颗星升级</span>}
           </div>
-          <div className="row">
-            <button className="big go" onClick={start}>再来一次 🔁</button>
-            <button className="big alt" onClick={() => setScreen("home")}>回到首页 🏠</button>
+          {CHAPTERS.map((ch) => {
+            const col = LINES.find((l) => l.id === ch.line).color;
+            const lvls = LEVEL_LIST.filter((l) => l.ch === ch.id);
+            return (
+              <div className="chapter" key={ch.id} style={{ "--line": col }}>
+                <h2 className="chapter-title"><span className="chapter-no">第 {ch.id} 章</span>{ch.name}<small>{ch.desc}</small></h2>
+                <div className="level-path">
+                  {lvls.map((lv, i) => {
+                    const st = progress.levels[lv.id] || 0;
+                    const open = unlocked(lv);
+                    return (
+                      <button key={lv.id} className={"level-node" + (open ? "" : " locked") + (st === 3 ? " full" : "")}
+                        style={{ "--i": i }} disabled={!open} onClick={() => openLevel(lv)}>
+                        <span className="ln-num">{open ? lv.id : "🔒"}</span>
+                        <span className="ln-title">{lv.title}</span>
+                        <span className="ln-stars">{[0, 1, 2].map((k) => <i key={k} className={k < st ? "on" : ""}>★</i>)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {screen === "levelIntro" && mission && mission.level && trip && (
+        <div className="page center level-intro" style={{ "--line": line.color }}>
+          <span className="chapter-no">第 {mission.level.ch} 章 · 第 {mission.level.id} 关</span>
+          <h1 className="logo small">{mission.level.title}</h1>
+          <p className="sub"><span className="lc-num sm">{line.id}</span> {trip.names.join(" → ")}</p>
+          {trip.segs[0].vip && (
+            <div className="vip-intro"><span>{VIPS[trip.segs[0].vip].icon}</span>{VIPS[trip.segs[0].vip].name}：{VIPS[trip.segs[0].vip].need}</div>
+          )}
+          <ul className="goal-list big">
+            {mission.level.goals.map((g, i) => <li key={i}>{"⭐".repeat(i + 1)} {g.text}</li>)}
+          </ul>
+          <button className="big go wide start-btn" onClick={() => beginRun()}>开始！🚇</button>
+          <button className="back-btn" onClick={() => setScreen("levels")}>← 返回关卡地图</button>
+        </div>
+      )}
+
+      {screen === "puzzle" && mission && mission.puzzle && (() => {
+        const pz = mission.puzzle;
+        const LX = LINES.find((l) => l.id === pz.x), LY = LINES.find((l) => l.id === pz.y);
+        return (
+          <div className="page puzzle">
+            <button className="back-btn" onClick={() => setScreen(mission.kind === "level" ? "levels" : "home")}>← 返回</button>
+            <h1 className="logo small">🧩 {mission.level ? `第 ${mission.level.id} 关 · ` : ""}换乘谜题</h1>
+            <div className="puzzle-q">
+              要从 <b className="pin start">起 {pz.A}</b>（<span className="lc-num sm" style={{ "--line": LX.color }}>{pz.x}</span> 号线）
+              去 <b className="pin end">终 {pz.B}</b>（<span className="lc-num sm" style={{ "--line": LY.color }}>{pz.y}</span> 号线），
+              要在<b>哪一站换乘</b>？
+              <button className="read-btn" onClick={() => say(`要从${pz.A}去${pz.B}，要在哪一站换乘？换乘站要同时在${pz.x}号线和${pz.y}号线上。`, { interrupt: true })}>🔊</button>
+            </div>
+            <NetMap puzzle={pz} wrong={mission.wrong} solved={!!mission.solved} onPick={(n) => !mission.solved && pickTransfer(n)} />
+            <div className="choice puzzle-opts">
+              {pz.options.map((n, i) => (
+                <button key={n} disabled={mission.wrong.includes(n) || mission.solved}
+                  className={(mission.solved && n === pz.T ? "on" : "") + (mission.wrong.includes(n) ? " wrong" : "")}
+                  onClick={() => pickTransfer(n)}>
+                  <span className="opt-no">{i + 1}</span>{n}
+                  <small>{linesAt(n).map((id) => `${id}号线`).join(" · ")}</small>
+                </button>
+              ))}
+            </div>
+            {mission.wrong.length > 0 && !mission.solved && <p className="note center-note">💡 换乘站要同时在 {pz.x} 号线和 {pz.y} 号线上，看看哪个站下面写着这两条线。</p>}
+            {mission.solved && <p className="note center-note solved">🎉 答对啦！先坐 {pz.x} 号线到 {pz.T}，再换 {pz.y} 号线……</p>}
           </div>
+        );
+      })()}
+
+      {screen === "transfer" && mission && mission.puzzle && (
+        <div className="page center transfer">
+          <div className="big-emoji walk">🚶‍♂️</div>
+          <h1 className="logo small">到 {mission.puzzle.T} 啦，换乘！</h1>
+          <p className="sub">
+            <span className="lc-num sm" style={{ "--line": LINES.find((l) => l.id === mission.puzzle.x).color }}>{mission.puzzle.x}</span>
+            {" "}→{" "}
+            <span className="lc-num sm" style={{ "--line": LINES.find((l) => l.id === mission.puzzle.y).color }}>{mission.puzzle.y}</span>
+            {" "}下一程开往 <b>{mission.puzzle.B}</b>，车上已经有 {pax(mission.legResults)} 位乘客
+          </p>
+          <button className="big go wide start-btn" onClick={continueTransfer}>去坐 {mission.puzzle.y} 号线 ▶</button>
         </div>
       )}
 
@@ -457,6 +717,22 @@ export default function Home() {
             <h3>🏅 成就（{progress.unlocked.length} / {ACHIEVEMENTS.length}）</h3>
             <div className="badge-grid">
               {ACHIEVEMENTS.map((a) => <Badge key={a.id} a={a} on={progress.unlocked.includes(a.id)} />)}
+            </div>
+          </div>
+          <div className="panel">
+            <h3>💌 乘客图鉴（{Object.keys(progress.vipCards || {}).length} / {VIP_ORDER.length}）</h3>
+            <div className="vip-grid">
+              {VIP_ORDER.map((id) => {
+                const n = (progress.vipCards || {})[id] || 0;
+                return (
+                  <div key={id} className={"vip-card" + (n ? " on" : "")}>
+                    <span className="vip-big">{n ? VIPS[id].icon : "❔"}</span>
+                    <b>{n ? VIPS[id].name : "还没遇到"}</b>
+                    <small>{n ? `要求：${VIPS[id].need}` : "帮助特殊乘客就能收到感谢卡"}</small>
+                    {n > 0 && <span className="vip-count">感谢卡 ×{n}</span>}
+                  </div>
+                );
+              })}
             </div>
           </div>
           {LINES.map((l) => {
