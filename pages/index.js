@@ -5,7 +5,7 @@ import { LINES, LEVELS, buildTrip } from "../lib/lines";
 import { say, setMuted, sfx } from "../lib/sound";
 import { ACHIEVEMENTS, addPuzzleSolved, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
-import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate, WRONG_DOOR_PENALTY } from "../lib/rules";
+import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
 import { makePoster } from "../lib/poster";
 import { CHAPTERS, LEVEL_LIST, STAR_COINS, evalLevel, levelPlan, rankByStars } from "../lib/levels";
@@ -34,8 +34,8 @@ function saveScore(id, entry) {
 }
 // 首页“读给我听”：给还不认字的小朋友
 const HOW_TO = "怎么开地铁？按住绿色的加速按钮，列车就出发。快到站的时候，按住红色的刹车按钮，" +
-  "让车头的绿色小箭头对准红色的停车牌。停稳以后，听广播说从哪边下车，就按那一边的开门按钮。" +
-  "乘客上完了再按关门。如果有乘客跑过来，先等一等他。路上听到提示，就按中间黄色的按钮。" +
+  "让车头的绿色小箭头对准红色的停车牌。停稳以后车门会自动打开，" +
+  "乘客上完了再按橙色的关门按钮。如果有乘客跑过来，先等一等他。路上听到提示，就按中间黄色的按钮。" +
   "停得越准，上车的乘客越多，车上乘客最多的小司机获胜！";
 
 // 称号：和“每站都精准停车”的满分人数比
@@ -377,7 +377,7 @@ export default function Home() {
             <div className="how-card"><span className="hc-icon go">🚀</span><b>按住加速</b><span>列车出发，松开会慢慢滑行</span></div>
             <div className="how-card"><span className="hc-icon brake">✋</span><b>按住刹车</b><span>快到站时减速，看信号灯提示</span></div>
             <div className="how-card"><span className="hc-icon stop">停</span><b>对准停车牌</b><span>绿色箭头 ▼ 对准红色“停”牌</span></div>
-            <div className="how-card"><span className="hc-icon door">🚪</span><b>听广播开车门</b><span>“请从左侧车门下车”就按开左门；乘客上完再关门</span></div>
+            <div className="how-card"><span className="hc-icon door">🚪</span><b>乘客上完再关门</b><span>停稳后车门自动打开；有人跑过来就等一等他</span></div>
             <div className="how-card"><span className="hc-icon limit">50</span><b>看到限速牌</b><span>要减到牌子上的速度以下</span></div>
           </div>
 
@@ -389,7 +389,6 @@ export default function Home() {
           </div>
           <div className="rule-cards extra">
             <div className="rule combo"><b>🔥 连击</b><span>连续精准停车，上车人数</span><span>×{COMBO[2]} → ×{COMBO[3]} → ×{COMBO[4]}</span></div>
-            <div className="rule door"><b>🚪 开错门</b><span>乘客等急了</span><span>少上 {WRONG_DOOR_PENALTY} 人</span></div>
             <div className="rule late"><b>🏃 等等迟到乘客</b><span>有人跑来时先别关门</span><span>多上 {LATE_BONUS} 人</span></div>
           </div>
           <div className="rule-cards extra">
@@ -548,7 +547,7 @@ export default function Home() {
                       <tr key={i}>
                         <td>{r.station}</td>
                         <td>{r.missed ? "冲过站" : `偏差 ${Math.abs(r.err).toFixed(1)} 米`}</td>
-                        <td>⬆️{r.board}{r.mult > 1 ? "🔥" : ""} ⬇️{r.alight}{r.wrongDoor ? " 🚪✗" : ""}{r.lateBonus ? " 🏃" : ""}{r.event === "ok" ? " ✅" : r.event === "fail" ? " ⚠️" : ""}</td>
+                        <td>⬆️{r.board}{r.mult > 1 ? "🔥" : ""} ⬇️{r.alight}{r.lateBonus ? " 🏃" : ""}{r.event === "ok" ? " ✅" : r.event === "fail" ? " ⚠️" : ""}</td>
                         <td><b>{r.onboard}</b> 人</td>
                       </tr>
                     ))}
