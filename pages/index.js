@@ -2,14 +2,14 @@ import Head from "next/head";
 import { useEffect, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
-import { say, setMuted, sfx } from "../lib/sound";
+import { canSpeak, say, setMuted, sfx } from "../lib/sound";
 import { ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
 import { makePoster } from "../lib/poster";
 import { CHAPTERS, LEVEL_LIST, STAR_COINS, evalLevel, levelPlan, rankByStars } from "../lib/levels";
-import { DIFFICULTY, STORY_MISSIONS, bestChoice, bestRoute, choicesAt, costToGo, isTransfer, judgeChoice, judgeOff, judgeStay, missionLevel, randomMission, sayPlan, terminalOf } from "../lib/escort";
+import { DIFFICULTY, STORY_MISSIONS, bestChoice, bestRoute, choicesAt, costToGo, isTransfer, judgeChoice, judgeOff, judgeStay, missionLevel, nextHint, randomMission, routeSteps, sayPlan, terminalOf } from "../lib/escort";
 import { VIPS, VIP_ORDER } from "../lib/vips";
 import NetMap from "../components/NetMap";
 import { apiEnabled, fetchDaily, submitDaily } from "../lib/api";
@@ -76,6 +76,7 @@ export default function Home() {
   const [runId, setRunId] = useState(0);
   // 换乘挑战进行中的状态（见下面“换乘挑战”）
   const [esc, setEsc] = useState(null);
+  const [guideStep, setGuideStep] = useState(-1); // 路线讲解念到第几步
 
   useEffect(() => {
     setBoard(loadBoard());
@@ -199,10 +200,13 @@ export default function Home() {
   // ---------- 换乘挑战：护送乘客去目的地 ----------
   // esc = { m 任务, D 难度, at 现在在哪站, ride 正在坐的车 {line, dir} | null, fresh 刚上车,
   //         wrong 这一步走错了（下一站乘客会发现）, mistakes 走错次数, help 走错两次后乘客直接说路线,
-  //         results 每一站的结果, auto 这一站是不是自动驾驶, msg 乘客说的话, level 闯关关卡 }
+  //         results 每一站的结果, auto 这一站是不是自动驾驶, msg 乘客说的话, level 闯关关卡,
+  //         hints 听了几次提示, hintNow 这一步刚听过提示（按钮发光） }
+  // 玩法：出发前听一遍路线讲解（一步一步高亮），路上凭记忆选；忘了可以点“听提示”
   const escC = esc ? costToGo(esc.m.to) : null;
   const escRun = !!(esc && mission && mission.kind === "escort");
-  const escHint = esc ? (esc.help ? "full" : DIFFICULTY[esc.D].hint) : null;
+  // 路上默认不给提示（凭记忆）；走错两次、或者刚听了提示，才显示路线、按钮发光
+  const escHint = esc ? (esc.help || esc.hintNow ? "full" : "none") : null;
   const lineOf = (id) => LINES.find((l) => l.id === id);
   const escSay = (text) => say(text, { interrupt: true });
 
@@ -213,16 +217,34 @@ export default function Home() {
     setFresh([]);
     setMission({ kind: "escort", level, legResults: [] });
     const D = level ? missionLevel(m) : m.level || missionLevel(m);
-    setEsc({ m, D, at: m.from, ride: null, fresh: false, wrong: null, mistakes: 0, help: false, results: [], auto: false, msg: m.story, level });
+    setEsc({ m, D, at: m.from, ride: null, fresh: false, wrong: null, mistakes: 0, help: false, hints: 0, hintNow: false, results: [], auto: false, msg: m.story, level });
     setScreen("escortIntro");
-    let t = `${m.name}说：${m.story}我在${m.from}，要去${m.to}。小司机，请你送我过去！`;
-    if (DIFFICULTY[D].hint === "full") t += "路线是这样的：" + sayPlan(m.from, m.to);
+    playGuide(m, `${m.name}说：${m.story}我在${m.from}，要去${m.to}。小司机，请你送我过去！`);
+  }
+  // 路线讲解：一步一句地念，念到哪一步就把哪一步点亮
+  const guideTimer = useRef(0);
+  function playGuide(m, intro = "") {
+    const steps = routeSteps(m.from, m.to);
+    clearTimeout(guideTimer.current);
+    if (!canSpeak()) { setGuideStep(steps.length); return; }
+    setGuideStep(-1);
+    say(`${intro}请听好路线，记在脑子里哦！`, { interrupt: true });
+    steps.forEach((st, i) => say(st.speech, { onStart: () => setGuideStep(i) }));
+    say("记住了吗？记住了就出发吧！", { onStart: () => setGuideStep(steps.length) });
+    // 有的浏览器不报告“开始说话”，过一会儿还没动静就把字全显示出来
+    guideTimer.current = setTimeout(() => setGuideStep((g) => (g < 0 ? steps.length : g)), 9000);
+  }
+  // 忘了路线：只告诉眼下这一步（简单难度不扣星）
+  function escAskHint(ride) {
+    const t = nextHint(escC, esc.at, esc.m.to, ride);
+    sfx.good();
+    setEsc({ ...esc, hints: esc.hints + 1, hintNow: true, msg: `💡 ${t}` });
     escSay(t);
   }
   function escChoose(next, msg) {
-    setEsc({ ...next, msg: msg || (next.at === next.m.from && !next.results.length ? `${next.m.name}：${next.m.story}` : "") });
+    setEsc({ ...next, hintNow: false, msg: msg || (next.at === next.m.from && !next.results.length ? `${next.m.name}：${next.m.story}` : "") });
     setScreen("escortChoose");
-    const help = next.help ? "" : DIFFICULTY[next.D].hint === "full" ? "跟着闪闪发光的按钮选就对啦。" : "";
+    const help = next.help ? "" : next.at === next.m.from && !next.results.length ? "还记得第一步吗？" : "还记得路线吗？";
     escSay(`${msg ? msg : ""}现在在${next.at}。要坐几号线，往哪个方向呢？${help}`);
   }
   // 坐上 (line, dir)，开往下一站：关键站自己开，中间站自动驾驶
@@ -268,7 +290,7 @@ export default function Home() {
       return escChoose({ ...e, ride: null }, `终点站${e.at}到了，大家都要下车。`);
     }
     if (isTransfer(e.at)) {
-      setEsc({ ...e, msg: "" });
+      setEsc({ ...e, msg: "", hintNow: false });
       setScreen("escortStop");
       escSay(`${e.at}到了，这里可以换乘。继续坐，还是下车换乘？`);
       return;
@@ -292,10 +314,12 @@ export default function Home() {
   }
   function escFinish(e) {
     const rs = e.results;
-    const x = { delivered: true, mistakes: e.mistakes };
+    // 听提示：简单难度不扣星，其他难度算没凭记忆走对
+    const paid = DIFFICULTY[e.D].freeHint ? 0 : e.hints;
+    const x = { delivered: true, mistakes: e.mistakes + paid };
     const goals = [
       { text: "把乘客送到目的地", ok: true },
-      { text: "一次都没坐错车", ok: e.mistakes === 0 },
+      { text: DIFFICULTY[e.D].freeHint ? "凭记忆走对，一次没坐错" : "凭记忆走对（不坐错、不听提示）", ok: x.mistakes === 0 },
       { text: "自己开的站都精准停车", ok: rs.filter((r) => !r.auto).every((r) => r.kind === "precise") },
     ];
     let stars = goals.filter((g) => g.ok).length, coins = 0;
@@ -720,8 +744,8 @@ export default function Home() {
         <div className="page escort-list">
           <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
           <h1 className="logo small">🧭 换乘挑战</h1>
-          <p className="sub">乘客要去一个地方，你来当司机送他过去！自己选坐几号线、往哪个方向、在哪一站换乘。
-            <button className="read-btn" onClick={() => escSay("乘客要去一个地方，你来当司机送他过去！自己选坐几号线、往哪个方向、在哪一站换乘。每次上车后的第一站和目的地自己开，中间的站会自动驾驶。")}>🔊</button>
+          <p className="sub">乘客要去一个地方，你来当司机送他过去！出发前先听一遍路线，记在脑子里，再凭记忆选坐几号线、往哪个方向、在哪一站换乘。
+            <button className="read-btn" onClick={() => escSay("乘客要去一个地方，你来当司机送他过去！出发前先听一遍路线，记在脑子里。路上凭记忆选坐几号线、往哪个方向、在哪一站换乘。忘了也没关系，可以点听提示。每次上车后的第一站和目的地自己开，中间的站会自动驾驶。")}>🔊</button>
           </p>
           <h2 className="step-title">📖 故事任务 <small>{(progress.escortCards || []).length} / 12 张目的地卡片</small></h2>
           <div className="esc-grid">
@@ -745,7 +769,7 @@ export default function Home() {
             {Object.entries(DIFFICULTY).map(([k, D]) => (
               <button key={k} onClick={() => startEscort(randomMission(k))}>
                 <span>{D.stars}</span>{D.label}
-                <small>{k === "easy" ? "换乘 1 次 · 一路有提示" : k === "medium" ? "换乘 1 次 · 看线路图" : "换乘 2 次 · 没有提示"}</small>
+                <small>{D.desc}</small>
               </button>
             ))}
           </div>
@@ -773,16 +797,34 @@ export default function Home() {
             从 <b className="pin start">起 {esc.m.from}</b> 送到 <b className="pin end">终 {esc.m.to}</b>
             <em className="esc-lv">{DIFFICULTY[esc.D].stars} {DIFFICULTY[esc.D].label}</em>
           </p>
-          <NetMap from={esc.m.from} to={esc.m.to} here={esc.m.from} route={escHint !== "none" ? bestRoute(esc.m.from, esc.m.to) : null} />
-          {escHint === "full" && <p className="note center-note">🗣️ {sayPlan(esc.m.from, esc.m.to)}</p>}
-          {escHint === "map" && <p className="note center-note">💡 看图：彩色粗线是推荐路线，黄色“换”是换乘站</p>}
-          {escHint === "none" && <p className="note center-note">💪 困难任务没有提示，看线路图自己想路线！</p>}
+          {(() => {
+            const steps = routeSteps(esc.m.from, esc.m.to);
+            return (
+              <div className="guide">
+                <h3 className="guide-title">🗣️ 听好路线，记在脑子里！
+                  <button className="read-btn" onClick={() => playGuide(esc.m)}>🔊 再听一遍</button>
+                </h3>
+                <ol className="guide-steps">
+                  {steps.map((st, i) => (
+                    <li key={i} style={{ "--line": lineOf(st.line).color }}
+                      className={i === guideStep ? "on" : i < guideStep ? "seen" : guideStep < 0 ? "wait" : "seen"}>
+                      <span className="gs-no">{i + 1}</span>
+                      <span className="gs-icon">{st.icon}</span>
+                      <span className="gs-text">{st.text.map((t, k) => (typeof t === "string" ? t : <b key={k}>{t.b}</b>))}</span>
+                    </li>
+                  ))}
+                </ol>
+                <p className="note center-note">🧠 出发后不再显示路线，要靠自己记住哦！忘了可以点“💡 听提示”{DIFFICULTY[esc.D].freeHint ? "（简单难度不扣星）" : "（会少一颗星）"}</p>
+              </div>
+            );
+          })()}
+          <NetMap from={esc.m.from} to={esc.m.to} here={esc.m.from} route={bestRoute(esc.m.from, esc.m.to)} />
           <ul className="goal-list">
             <li>⭐ 把乘客送到目的地</li>
-            <li>⭐⭐ 一次都没坐错车</li>
+            <li>⭐⭐ {DIFFICULTY[esc.D].freeHint ? "凭记忆走对，一次没坐错" : "凭记忆走对（不坐错、不听提示）"}</li>
             <li>⭐⭐⭐ 自己开的站都精准停车</li>
           </ul>
-          <button className="big go wide start-btn" onClick={() => escChoose(esc)}>出发！🚇</button>
+          <button className="big go wide start-btn" onClick={() => escChoose(esc)}>记住了，出发！🚇</button>
           <button className="back-btn" onClick={() => setScreen(esc.level ? "levels" : "escortList")}>← 返回</button>
         </div>
       )}
@@ -802,6 +844,7 @@ export default function Home() {
             <h3 className="center">要坐哪条线、往哪个方向？
               <button className="read-btn" onClick={() => escSay(`现在在${esc.at}，要去${esc.m.to}。要坐几号线，往哪个方向呢？`)}>🔊</button>
             </h3>
+            {escHint !== "full" && <button className="hint-btn" onClick={() => escAskHint(null)}>💡 忘了？听提示{DIFFICULTY[esc.D].freeHint ? "" : "（少一颗星）"}</button>}
             <div className="ride-opts">
               {choicesAt(esc.at).map((ch) => {
                 const L = lineOf(ch.line);
@@ -833,6 +876,7 @@ export default function Home() {
             <p className="sub">这一站可以换乘：{choicesAt(esc.at).filter((c) => c.line !== esc.ride.line).map((c) => c.line).filter((v, i, a) => a.indexOf(v) === i).map((id) => `${id}号线`).join("、")}</p>
             {esc.msg && <p className="esc-say">💬 {esc.msg}</p>}
             <NetMap from={esc.m.from} to={esc.m.to} here={esc.at} route={escHint !== "none" ? bestRoute(esc.at, esc.m.to) : null} />
+            {escHint !== "full" && <button className="hint-btn" onClick={() => escAskHint(esc.ride)}>💡 忘了？听提示{DIFFICULTY[esc.D].freeHint ? "" : "（少一颗星）"}</button>}
             <div className="row stop-opts">
               <button className={"big go" + (escHint === "full" && stayOk ? " hot" : "")} style={{ "--line": L.color }} onClick={stopContinue}>
                 🚇 继续坐 {esc.ride.line} 号线<small>开往 {terminalOf(esc.ride.line, esc.ride.dir)}</small>
@@ -857,7 +901,7 @@ export default function Home() {
             {esc.done.goals.map((g, i) => <li key={i} className={g.ok ? "ok" : ""}>{g.ok ? "✅" : "⬜"} {"⭐".repeat(i + 1)} {g.text}</li>)}
           </ul>
           <p className="note center-note">
-            坐了 {esc.results.length} 站 · 自己开 {esc.results.filter((r) => !r.auto).length} 站 · 走错 {esc.mistakes} 次
+            坐了 {esc.results.length} 站 · 自己开 {esc.results.filter((r) => !r.auto).length} 站 · 走错 {esc.mistakes} 次{esc.hints ? ` · 听提示 ${esc.hints} 次` : ""}
             {esc.done.coins > 0 && <> · 🪙 +{esc.done.coins}</>}
           </p>
           {esc.m.card && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LEVELS, transfersAt } from "../lib/lines";
 import { say, sfx, speak } from "../lib/sound";
 import { drawScene, STATION_AHEAD } from "./scene";
@@ -30,6 +30,9 @@ const FF_UNTIL = 450;
 const AUTO_TIME = 6;
 const AUTO_FF_SPEED = 10;
 const AUTO_FF_UNTIL = 250;
+// 在浏览器里用 useLayoutEffect：新画布在显示出来之前就画好，切站时不会闪一下黑屏
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const SCENE_PERIOD = 900; // 隧道画面的重复周期（米）：管片 3、灯 12、吊柱 10、枕木 0.9、设施 300 的公倍数
 
 const CN_NUM = "零一二三四五六七八九";
 const EN_NUM = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -127,7 +130,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
   }
 
   // 每到一个新区间：重置列车，播报下一站
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     g.current = {
       phase: "ready", x: 0, v: 0, t: 0, dwell: 0, over: 0, door: 0,
       warnAt: 0, hudAt: 0, tip: "", load: onboard, boarded: false, called: false, ff: false, boardAnim: 0,
@@ -313,18 +316,28 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
   }, []);
 
   // 主循环：物理 + 画面
-  useEffect(() => {
+  useIsoLayoutEffect(() => {
     const canvas = canvasRef.current;
     const c = canvas.getContext("2d");
     let W = 0, H = 0, raf = 0, prev = performance.now();
 
+    const draw = () => {
+      const s = g.current;
+      if (!s || !W || !H) return;
+      const view = s.dispX !== undefined && s.dispX !== s.x ? { ...s, x: s.dispX } : s;
+      drawScene(c, W, H, view, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0 });
+    };
+    // 调整画布大小会把画布清空：只在尺寸真的变了才调整，并且马上重画，不留一帧黑屏（闪屏）
     const resize = () => {
       if (!wrapRef.current) return; // 已经切到下一站（组件卸载）时，迟到的尺寸回调直接忽略
       const r = wrapRef.current.getBoundingClientRect();
       const d = window.devicePixelRatio || 1;
+      const w = Math.round(r.width * d), h = Math.round(r.height * d);
+      if (w === canvas.width && h === canvas.height && W) return;
       W = r.width; H = r.height;
-      canvas.width = W * d; canvas.height = H * d;
+      canvas.width = w; canvas.height = h;
       c.setTransform(d, 0, 0, d, 0, 0);
+      draw();
     };
     resize();
     window.addEventListener("resize", resize);
@@ -416,9 +429,18 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
         s.v = Math.max(0, Math.min(vm, s.v + a * dt));
         if (s.phase === "run") s.maxV = Math.max(s.maxV, s.v);
         s.x += s.v * dt;
-        // 画面用的位置：自动驾驶快进时隧道只按正常速度滚动，不然管片、灯光会疯狂闪烁
-        // （快进只在离车站很远时才有，车站不在画面里，切回真实位置时看不出跳动）
-        s.dispX = auto && s.ff ? (s.dispX ?? s.x) + s.v * frameDt * 1.5 : s.x;
+        // 画面用的位置：自动驾驶快进时隧道只按慢一点的速度滚动，不然管片、灯光会疯狂闪烁。
+        // lag = 画面落后真实位置多少米。隧道里的东西每 900 米完全重复一次，
+        // 所以 lag 每满 900 米可以悄悄减掉，画面一点也不跳；快进结束后再慢慢追上，到站前追平。
+        if (auto) {
+          s.lag = s.lag || 0;
+          if (s.ff) s.lag = Math.max(0, s.lag + s.v * dt - s.v * frameDt * 1.5) % SCENE_PERIOD;
+          else if (s.lag > 0) {
+            s.lag = Math.max(0, s.lag - Math.max(s.lag * frameDt * 1.5, s.v * frameDt * 2));
+            s.lag = Math.min(s.lag, Math.max(0, (seg.len - s.x - 60) * 3));
+          }
+          s.dispX = s.x - Math.max(0, s.lag);
+        } else s.dispX = s.x;
         if (s.phase === "run") s.t += dt;
         const remain = seg.len - s.x;
         // 施工区限速 40
@@ -521,12 +543,6 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
           alert, evLeft: s.ev ? s.ev.left : 0,
         });
       }
-    };
-
-    const draw = () => {
-      const s = g.current;
-      const view = s.dispX !== undefined && s.dispX !== s.x ? { ...s, x: s.dispX } : s;
-      drawScene(c, W, H, view, { seg, line, terminal: trip.terminal, doorsOpen: s.door, skin, mirror: trip.dir < 0 });
     };
 
     const frame = (now) => {
@@ -676,20 +692,21 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
             )}
           </div>
 
-          {(hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip || escort) && (
-            <div className="badges">
-              {escort && <div className="esc-chip">{escort.badge}</div>}
-              {combo > 0 && <div className="combo">🔥 连击 {combo}</div>}
-              {seg.vip && <div className="vip-chip" title={VIPS[seg.vip].name}>{VIPS[seg.vip].icon} {VIPS[seg.vip].need}</div>}
-              {hud.limit && <div className={"limit" + (hud.over ? " over" : "")}><b>{hud.limit}</b></div>}
-              {hud.ff && phase === "run" && <div className="ff">⏩ 快进</div>}
-            </div>
-          )}
         </div>
       )}
 
       <div className="scene" ref={wrapRef}>
         <canvas ref={canvasRef} />
+        {/* 小标签浮在画面右上角，出现/消失不会改变画面大小（以前会让画面跳一下） */}
+        {!card && !auto && (hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip || escort) && (
+          <div className="badges">
+            {escort && <div className="esc-chip">{escort.badge}</div>}
+            {combo > 0 && <div className="combo">🔥 连击 {combo}</div>}
+            {seg.vip && <div className="vip-chip" title={VIPS[seg.vip].name}>{VIPS[seg.vip].icon} {VIPS[seg.vip].need}</div>}
+            {hud.limit && <div className={"limit" + (hud.over ? " over" : "")}><b>{hud.limit}</b></div>}
+            {hud.ff && phase === "run" && <div className="ff">⏩ 快进</div>}
+          </div>
+        )}
       </div>
 
       {card ? (
