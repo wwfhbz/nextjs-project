@@ -119,10 +119,70 @@ sudo certbot --nginx -d ditie.gmgnclaw.com
 
 ## 以后更新游戏
 
+- 设置了“合并后自动上线”：什么都不用做，合并到 main 几分钟后自动更新。
 - 用了脚本：重新运行 `SERVER=root@你的服务器IP bash deploy/deploy.sh`（网站和排行榜程序会一起更新）。
 - 用了网页上传：重新 `yarn build`，把新的 `out/` 打包上传，再执行第 2 步的解压命令。如果 `server/leaderboard.js` 或 `lib/rules.js` 改了，重新上传到 `/opt/ditie/`，然后执行 `sudo systemctl restart ditie-leaderboard`。
 
 网页本身设置了不缓存，带哈希的 JS、CSS、字体文件设置了长期缓存，所以更新后刷新一下就能看到新版本。
+
+## 合并后自动上线（GitHub Actions）
+
+设置好以后，每次把改动合并到 `main`，GitHub 会自动：构建网站 → 传到服务器 → 换上新版本 → 更新并重启排行榜 → 打开 `https://ditie.gmgnclaw.com` 检查一遍。
+配置文件是 `.github/workflows/deploy.yml`，服务器上执行的部分是 `deploy/remote-publish.sh`。
+没填下面的 Secrets 时，它只构建、不部署，不会报错。
+
+### 一次性设置（约 10 分钟）
+
+**1. 在服务器上生成一把专门用来部署的钥匙**（腾讯云网页终端，用默认的 `ubuntu` 用户登录）：
+
+```bash
+sudo -n true && echo "免密 sudo 可用"      # 必须看到这句；腾讯云 Ubuntu 镜像的 ubuntu 用户默认就有
+ssh-keygen -t ed25519 -N "" -C "github-deploy-ditie" -f ~/ditie-deploy
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+cat ~/ditie-deploy.pub >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+cat ~/ditie-deploy          # 私钥：整段复制（含 BEGIN / END 两行），下一步要用
+```
+
+再查看服务器自己的“指纹”，让 GitHub 只连这台服务器（把 `1.2.3.4` 换成服务器公网 IP）：
+
+```bash
+echo "1.2.3.4 $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+```
+
+**2. 在 GitHub 填 Secrets**：打开仓库 → **Settings → Secrets and variables → Actions → New repository secret**，添加 4 个：
+
+| 名称 | 填什么 |
+|---|---|
+| `DEPLOY_HOST` | 服务器公网 IP，例如 `1.2.3.4` |
+| `DEPLOY_USER` | `ubuntu` |
+| `DEPLOY_SSH_KEY` | 第 1 步 `cat ~/ditie-deploy` 输出的整段私钥 |
+| `DEPLOY_KNOWN_HOSTS` | 第 1 步 `echo ...` 输出的那一行 |
+
+填完后，回到服务器删掉私钥文件（公钥已经加进 authorized_keys，不受影响）：
+
+```bash
+rm ~/ditie-deploy
+```
+
+> 私钥只填在 GitHub 的 Secrets 里，不要发到聊天、不要提交进代码。不想再用时，把 `~/.ssh/authorized_keys` 里带 `github-deploy-ditie` 的那一行删掉，钥匙就作废了。
+
+可选（**Variables** 标签页里添加）：SSH 端口不是 22 时加 `DEPLOY_PORT`；网址不是 `https://ditie.gmgnclaw.com` 时加 `SITE_URL`。
+
+**3. 检查防火墙**：轻量服务器控制台 → 防火墙，22 端口（或你的 SSH 端口）要允许所有来源，GitHub 的服务器 IP 不固定。
+
+**4. 试一次**：仓库 → **Actions → 自动上线 → Run workflow**。全部打勾就成功了；红叉点进去看是哪一步。
+
+### 常见问题
+
+- **“Host key verification failed”**：`DEPLOY_KNOWN_HOSTS` 不对，或者服务器重装过。重新执行第 1 步的 `echo` 命令更新它。
+- **“Permission denied (publickey)”**：`DEPLOY_SSH_KEY` 没复制完整，或者公钥没加进 `authorized_keys`。
+- **连接超时**：服务器防火墙没放行 SSH 端口。
+- **“正在运行 update-metro”**：服务器上有人同时在手动更新，等它结束后在 Actions 页面点 **Re-run jobs**。
+- **换成别的用户**：`DEPLOY_USER` 填 `root` 也可以（要在 root 下做第 1 步）；填其他用户时，这个用户要能免密 `sudo`，否则无法替换网站和重启排行榜。
+- **出问题想退回**：装了下面的一键更新器可以用 `rollback-metro`；也可以在 Actions 页面找到上一次成功的部署，点 **Re-run jobs** 重新部署那个版本。
+
+自动上线和下面的 `update-metro` 可以同时装，它们共用同一把锁，不会互相打架。
 
 ## 服务器本地一键更新（Ubuntu）
 

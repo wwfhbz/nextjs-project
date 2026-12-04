@@ -1,0 +1,113 @@
+# 合并到 main 后自动上线到腾讯云轻量应用服务器
+# 第一次使用前，按 deploy/README.md 的“合并后自动上线”一节，在 GitHub 仓库设置里填好 Secrets。
+# 没填 Secrets 时只构建、不部署，不会报错。
+name: 自动上线
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # 也可以在 GitHub 的 Actions 页面手动点“Run workflow”重新部署
+
+# 同一时间只部署一次；连续合并时，排队按顺序部署
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://ditie.gmgnclaw.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: 安装依赖
+        run: yarn install --frozen-lockfile --non-interactive
+
+      - name: 构建网站
+        run: |
+          yarn build
+          test -f out/index.html
+
+      - name: 检查服务器设置
+        id: cfg
+        env:
+          HAS_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+          HAS_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS != '' }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ "$HAS_KEY" != "true" ] || [ "$HAS_KNOWN_HOSTS" != "true" ]; then
+            echo "::notice::还没在仓库设置里填 DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS，这次只构建不部署。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 准备 SSH
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # 只认这台服务器的指纹，防止连到冒充的服务器
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host prod
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 15
+            ConnectTimeout 20
+          EOF
+
+      - name: 上传到服务器临时目录
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          STAGE="/tmp/ditie-deploy-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "STAGE=$STAGE" >> "$GITHUB_ENV"
+          ssh prod "mkdir -p '$STAGE/site' '$STAGE/server' && chmod 755 '$STAGE'"
+          # 用 tar 打包传过去，服务器上不需要额外装工具
+          tar -czf - -C out . | ssh prod "tar -xzf - -C '$STAGE/site'"
+          tar -czf - server/leaderboard.js lib/rules.js deploy/remote-publish.sh --transform 's,.*/,,' | ssh prod "tar -xzf - -C '$STAGE/server'"
+
+      - name: 换上新版本
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          # 不是 root 用户登录时用 sudo（需要给这个用户配免密 sudo，见 deploy/README.md）
+          if [ "$DEPLOY_USER" = "root" ]; then SUDO=""; else SUDO="sudo -n"; fi
+          ssh prod "$SUDO bash '$STAGE/server/remote-publish.sh' '$STAGE'"
+
+      - name: 检查线上网站
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS --max-time 10 "$SITE_URL/" | grep -q "地铁冲冲冲"; then
+              echo "首页正常：$SITE_URL"
+              curl -fsS --max-time 10 "$SITE_URL/api/health" && echo || echo "::warning::排行榜接口 $SITE_URL/api/health 检查不通过（游戏照样能玩）"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::部署后打不开 $SITE_URL，请登录服务器检查 Nginx"
+          exit 1
+
+      - name: 清理
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
