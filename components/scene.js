@@ -1,6 +1,5 @@
 // 驾驶画面绘制：6 节编组 B 型地铁列车、隧道、车站、站台门
-import { drawMural } from "./murals";
-import { themeFor, variantFor } from "../lib/stationThemes";
+import { drawStationArt } from "./stationArt";
 import { VIPS } from "../lib/vips";
 
 // 坐标：水平方向以“米”为单位沿轨道，车头位置 = s.x；垂直方向按车高 3.8 米缩放
@@ -282,11 +281,10 @@ function drawSceneInner(c, W, H, s, o) {
     g.addColorStop(1, "#dfe6ef");
     c.fillStyle = g;
     c.fillRect(wa, top, wb - wa, ty - top);
-    // 当地特色壁画（站台墙上半部分）
+    // 站台墙上的壁画：每一站一幅不同的风景（站名由来、当地特色），见 components/stationArt.js
     const R = { a: wa, b: wb, top: ceil, bot: bodyTop - 0.25 * vs };
     if (R.bot - R.top > 20) {
-      drawMural(c, themeFor(name), variantFor(name), R, X, (x) => s.x + (x - headX) / sc, mark + STATION_AHEAD,
-        PLATFORM_LEN + STATION_BEHIND + STATION_AHEAD, sc, now / 1000);
+      drawStationArt(c, name, R, X, mark - PLATFORM_LEN - STATION_BEHIND, mark + STATION_AHEAD, mark, sc, now / 1000);
     }
     // 吊顶：深色铝板 + 一条条灯带，灯光往下洒在壁画上
     const cg = c.createLinearGradient(0, 0, 0, ceil);
