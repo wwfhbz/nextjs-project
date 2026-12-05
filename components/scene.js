@@ -20,6 +20,76 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // 左侧开门的站：整个画面左右翻转（列车从右往左开，站台仍在靠近屏幕的一侧 = 列车左侧）。
 // 文字要再翻回来，否则是反的。
 let MIRROR = false;
+// ---------- 站台电子屏（PIDS） ----------
+// 下一班间隔：每个站固定（4~7 分钟），看起来像真的时刻表
+function headway(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 4 + (h % 4);
+}
+// 这块屏现在该显示什么：本次列车（就是小朋友开的这趟车）+ 下一班
+function pidsInfo(s, mark, seg, name) {
+  const hw = headway(name);
+  if (mark === 0) {
+    // 出发站：车停着 = 已到站；车尾还没离开站台 = 列车出站；开走以后显示后面的车
+    if (s.phase === "ready") return { now: "已到站", tone: "here", next: hw };
+    if (s.x - TRAIN_LEN < mark + 4) return { now: "列车出站", tone: "leave", next: hw };
+    return { now: `${hw}分钟`, tone: "", next: hw * 2, later: true };
+  }
+  if (s.phase === "open" || s.phase === "closing" || s.phase === "done") return { now: "已到站", tone: "here", next: hw };
+  const remain = mark - s.x;
+  if (remain < 400) return { now: "即将进站", tone: "soon", next: hw };
+  // 按平均 16 米/秒（约 58 公里/时）估算，和真的屏一样只显示整分钟
+  return { now: `${Math.max(1, Math.ceil(remain / 16 / 60))}分钟`, tone: "", next: hw };
+}
+function drawPids(c, px, ceil, y, fsz, info, terminal, line, now) {
+  // 画面左右翻转时，把这块屏再翻回来：屏上的排版保持“线路号在左、分钟在右”
+  const wasMirror = MIRROR;
+  c.save();
+  if (wasMirror) { c.translate(px, 0); c.scale(-1, 1); c.translate(-px, 0); MIRROR = false; }
+  try { pidsBody(c, px, ceil, y, fsz, info, terminal, line, now); } finally { MIRROR = wasMirror; c.restore(); }
+}
+function pidsBody(c, px, ceil, y, fsz, info, terminal, line, now) {
+  const w = fsz * 12, rh = fsz * 1.45, hh = rh * 2 + fsz * 0.5;
+  // 吊杆 + 黑色外框
+  c.fillStyle = "#6b7280"; c.fillRect(px - w * 0.3, ceil, 2, y - ceil); c.fillRect(px + w * 0.3, ceil, 2, y - ceil);
+  c.fillStyle = "#30363f";
+  roundRect(c, px - w / 2 - 3, y - 3, w + 6, hh + 6, 6); c.fill();
+  c.fillStyle = "#05070b";
+  roundRect(c, px - w / 2, y, w, hh, 4); c.fill();
+  const L = px - w / 2 + fsz * 0.45, R = px + w / 2 - fsz * 0.45;
+  c.textBaseline = "middle";
+  // 第一行：线路号 + 开往 + 状态
+  const y1 = y + fsz * 0.25 + rh / 2;
+  c.fillStyle = line.color;
+  c.beginPath(); c.arc(L + fsz * 0.55, y1, fsz * 0.55, 0, 7); c.fill();
+  c.fillStyle = "#fff"; c.textAlign = "center";
+  c.font = `900 ${fsz * 0.75}px sans-serif`;
+  T(c, String(line.id), L + fsz * 0.55, y1 + 1);
+  // 先量右边状态有多宽，左边“开往”再用剩下的地方，两段字不会叠在一起
+  const statusFont = `900 ${fsz * 1.05}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  c.font = statusFont;
+  const sw = Math.min(c.measureText(info.now).width, (R - L) * 0.4);
+  c.textAlign = "left"; c.fillStyle = "#ffb02e";
+  c.font = `bold ${fsz}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  T(c, `开往 ${terminal}`, L + fsz * 1.35, y1 + 1, Math.max(10, R - L - fsz * 1.35 - sw - fsz * 0.6));
+  const blink = info.tone === "soon" && Math.floor(now / 450) % 2 === 0;
+  c.textAlign = "right";
+  c.fillStyle = info.tone === "here" ? "#4ade80" : info.tone === "soon" ? (blink ? "#fde047" : "#f97316") : info.tone === "leave" ? "#93c5fd" : "#ffb02e";
+  c.font = statusFont;
+  T(c, info.now, R, y1 + 1, sw);
+  // 分隔线
+  c.fillStyle = "rgba(255,176,46,.25)";
+  c.fillRect(L, y + fsz * 0.25 + rh, R - L, 1);
+  // 第二行：再下一班
+  const y2 = y1 + rh + fsz * 0.1;
+  c.textAlign = "left"; c.fillStyle = "#c58a2a";
+  c.font = `bold ${fsz * 0.85}px "PingFang SC","Microsoft YaHei",sans-serif`;
+  T(c, info.later ? "再下一班" : "下一班", L + fsz * 0.1, y2, w * 0.5);
+  c.textAlign = "right";
+  T(c, `${info.next}分钟`, R, y2);
+}
+
 function T(c, str, x, y, maxW) {
   if (!MIRROR) return maxW ? c.fillText(str, x, y, maxW) : c.fillText(str, x, y);
   c.save();
@@ -252,21 +322,24 @@ function drawSceneInner(c, W, H, s, o) {
       c.fillStyle = "#4b5567"; c.fillRect(px - 0.25 * sc, lw0, 0.5 * sc, ty - lw0);
       c.fillStyle = "rgba(255,255,255,.18)"; c.fillRect(px - 0.25 * sc, lw0, 2, ty - lw0);
     }
-    // 悬挂的电子屏（下一班）和出口指示牌
+    // 悬挂的电子屏（像真的站台一样：本次列车还有几分钟到、下一班几分钟）和出口指示牌
     const fsz = clamp(vs * 0.3, 10, 17);
+    const info = pidsInfo(s, mark, seg, name);
     for (let m = mark - PLATFORM_LEN + 20; m < mark + STATION_AHEAD - 10; m += 42) {
       const px = X(m);
-      if (px < -120 || px > W + 120) continue;
+      if (px < -160 || px > W + 160) continue;
       const exit = Math.round((m - mark) / 42) % 2 !== 0;
-      const w = fsz * (exit ? 4.6 : 7.6), hh = fsz * 1.7, y = ceil + 0.15 * vs;
-      c.fillStyle = "#6b7280"; c.fillRect(px - w * 0.3, ceil, 2, y - ceil); c.fillRect(px + w * 0.3, ceil, 2, y - ceil);
-      c.fillStyle = exit ? "#15803d" : "#0b0f17";
-      roundRect(c, px - w / 2, y, w, hh, 4); c.fill();
-      c.strokeStyle = "#9ca3af"; c.lineWidth = 1.5; c.stroke();
-      c.font = `bold ${fsz}px "PingFang SC","Microsoft YaHei",sans-serif`;
-      c.textAlign = "center"; c.textBaseline = "middle";
-      c.fillStyle = exit ? "#fff" : "#ffb02e";
-      T(c, exit ? "出口 →" : `开往 ${terminal}  ${1 + (Math.abs(Math.round(m)) % 4)}分钟`, px, y + hh / 2 + 1, w - 8);
+      if (exit) {
+        const w = fsz * 4.6, hh = fsz * 1.7, y = ceil + 0.15 * vs;
+        c.fillStyle = "#6b7280"; c.fillRect(px - w * 0.3, ceil, 2, y - ceil); c.fillRect(px + w * 0.3, ceil, 2, y - ceil);
+        c.fillStyle = "#15803d";
+        roundRect(c, px - w / 2, y, w, hh, 4); c.fill();
+        c.strokeStyle = "#9ca3af"; c.lineWidth = 1.5; c.stroke();
+        c.font = `bold ${fsz}px "PingFang SC","Microsoft YaHei",sans-serif`;
+        c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillStyle = "#fff";
+        T(c, "出口 →", px, y + hh / 2 + 1, w - 8);
+      } else drawPids(c, px, ceil, ceil + 0.15 * vs, clamp(vs * 0.5, 13, 22), info, terminal, line, now);
     }
     // 站名牌（沿站台）
     const fs = clamp(vs * 0.62, 14, 34);
