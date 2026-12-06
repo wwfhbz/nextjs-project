@@ -639,3 +639,26 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .story-tip b { margin-right: 6px; color: #9a3412; }
 @keyframes storyIn { from { opacity: 0; transform: translate(-50%, -6px); } }
 @media (max-width: 520px) { .story-tip { font-size: 12.5px; padding: 5px 9px; top: 6px; } }
+
+/* ---- 返回按钮：固定在左上角，大、醒目 ---- */
+.back-fab { position: fixed; z-index: 20; top: calc(10px + env(safe-area-inset-top, 0px)); left: max(10px, env(safe-area-inset-left, 0px));
+  display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 6px 18px 6px 8px; border-radius: 99px;
+  background: #fff; color: #1d2a4d; font-size: 17px; font-weight: 900; border: 3px solid #1d4ed8;
+  box-shadow: 0 4px 0 rgba(29,42,77,.18), 0 6px 16px rgba(29,42,77,.15); }
+.back-fab:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(29,42,77,.18); }
+.back-arrow { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #1d4ed8; color: #fff; font-size: 20px; line-height: 1; }
+.app.with-back .page { padding-top: calc(70px + env(safe-area-inset-top, 0px)); }
+.app.with-back .page.center { justify-content: flex-start; }
+@media (min-height: 700px) { .app.with-back .page.center { justify-content: center; } }
+
+/* 开车界面左上角的返回 */
+.quit-btn { flex: none; display: flex; align-items: center; height: 40px; padding: 0 14px 0 10px; border-radius: 99px;
+  background: #fff; color: #1d2a4d; border: 2px solid #1d4ed8; font-size: 18px; font-weight: 900; }
+.quit-btn span { font-size: 15px; }
+@media (max-width: 520px) { .quit-btn { height: 36px; padding: 0 8px 0 6px; font-size: 16px; } .quit-btn span { font-size: 13px; } }
+.quit-ask { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(15,23,42,.55); padding: 12px; }
+.quit-box { background: #fff; border-radius: 18px; padding: 16px 18px; text-align: center; max-width: 420px; width: 100%; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.quit-box b { font-size: 20px; }
+.quit-box p { margin: 6px 0 12px; font-size: 16px; color: #334155; }
+.quit-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.quit-row .big { flex: 1 1 140px; font-size: 17px; padding: 10px 12px; }

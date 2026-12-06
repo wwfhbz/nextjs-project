@@ -87,6 +87,55 @@ export default function Home() {
   }, []);
   useEffect(() => setMuted(mute), [mute]);
 
+  // ---- 返回上一页 ----
+  // 每一页的“上一页”。手机的返回手势/返回键、页面左上角的“← 返回”都走这里，
+  // 不会一不小心把网页关掉。
+  const quitTarget = () => (mission ? (mission.level ? "levels" : mission.kind === "escort" ? "escortList" : "home") : "setup");
+  function parentOf(sc) {
+    switch (sc) {
+      case "home": return null;
+      case "levelIntro": return "levels";
+      case "escortIntro": case "escortChoose": case "escortStop": case "escortDone":
+        return esc && esc.level ? "levels" : "escortList";
+      case "play": case "result": return quitTarget();
+      default: return "home"; // setup、levels、escortList、garage、album、handover
+    }
+  }
+  function backLabel(sc, to) {
+    if (sc === "setup") return "换条线路";
+    if (sc === "escortChoose" || sc === "escortStop") return "放弃任务";
+    return { home: "回到首页", setup: "重新选车", levels: "关卡地图", escortList: "任务列表" }[to] || "返回";
+  }
+  const [backPing, setBackPing] = useState(0);
+  const nav = useRef({});
+  nav.current = { screen, parent: parentOf(screen) };
+  // 离开首页时，在浏览器历史里垫一层：按返回只会回到上一页，不会离开游戏
+  useEffect(() => {
+    if (screen !== "home" && !(window.history.state && window.history.state.metroGuard)) {
+      window.history.pushState({ ...(window.history.state || {}), metroGuard: 1 }, "");
+    }
+  }, [screen]);
+  useEffect(() => {
+    const onPop = () => {
+      const { screen: sc, parent } = nav.current;
+      if (sc === "home") return;
+      if (sc === "play") {
+        // 开车时：先暂停、问一下要不要退出
+        window.history.pushState({ ...(window.history.state || {}), metroGuard: 1 }, "");
+        setBackPing((n) => n + 1);
+        return;
+      }
+      setScreen(parent || "home");
+    };
+    // 开车途中刷新/关网页，浏览器会先问一下
+    const onLeave = (e) => { if (nav.current.screen === "play") { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("beforeunload", onLeave);
+    return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("beforeunload", onLeave); };
+  }, []);
+  // 切页面后回到最上面，左上角的返回按钮一眼就能看到
+  useEffect(() => { document.querySelectorAll(".page").forEach((el) => { el.scrollTop = 0; }); }, [screen]);
+
   const boardId = daily ? `daily-${daily.key}` : line ? `${line.id}-${stops}` : "";
   const players = pk ? names : names.slice(0, 1);
 
@@ -393,12 +442,19 @@ export default function Home() {
   const totalStations = LINES.reduce((n, l) => n + l.stations.length, 0);
 
   return (
-    <div className="app">
+    <div className={"app" + (screen !== "home" && screen !== "play" ? " with-back" : "")}>
       <Head>
         <title>地铁冲冲冲！开合肥地铁小游戏</title>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
         <link rel="icon" href="/favicon.ico" />
       </Head>
+
+      {/* 左上角固定的大“返回”按钮：每一页都在同一个位置，不用往下翻找 */}
+      {screen !== "home" && screen !== "play" && (
+        <button className="back-fab" onClick={() => setScreen(parentOf(screen) || "home")}>
+          <span className="back-arrow">←</span>{backLabel(screen, parentOf(screen))}
+        </button>
+      )}
 
       {screen !== "play" && <button className="mute" onClick={() => setMute(!mute)} aria-label={mute ? "打开声音" : "关闭声音"}>{mute ? "🔇" : "🔊"}</button>}
 
@@ -513,7 +569,6 @@ export default function Home() {
 
       {screen === "setup" && line && (
         <div className="page setup" style={{ "--line": line.color }}>
-          <button className="back-btn" onClick={() => setScreen("home")}>← 换条线路</button>
           <div className="setup-head">
             <span className="lc-num xl">{line.id}</span>
             <div>
@@ -593,7 +648,7 @@ export default function Home() {
 
       {screen === "play" && (
         <Drive key={`${runId}-${turn}`} line={line} trip={trip} player={players[turn] || "小司机"}
-          onFinish={finish} onQuit={() => setScreen(mission ? (mission.level ? "levels" : mission.kind === "escort" ? "escortList" : "home") : "setup")}
+          onFinish={finish} onQuit={() => setScreen(quitTarget())} backPing={backPing}
           muted={mute} onMute={() => setMute(!mute)} skin={skinById(progress && progress.skin)}
           startPax={escRun && esc.results.length ? pax(esc.results) : START_PASSENGERS}
           startCombo={escRun && esc.results.length ? (esc.results[esc.results.length - 1].combo || 0) : 0}
@@ -691,7 +746,6 @@ export default function Home() {
 
       {screen === "levels" && progress && (
         <div className="page levels">
-          <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
           <h1 className="logo small">🗺️ 闯关模式</h1>
           <div className="rank-bar">
             <span className="rank-badge">{rank.icon} {rank.name}</span>
@@ -736,13 +790,11 @@ export default function Home() {
             {mission.level.goals.map((g, i) => <li key={i}>{"⭐".repeat(i + 1)} {g.text}</li>)}
           </ul>
           <button className="big go wide start-btn" onClick={() => beginRun()}>开始！🚇</button>
-          <button className="back-btn" onClick={() => setScreen("levels")}>← 返回关卡地图</button>
         </div>
       )}
 
       {screen === "escortList" && progress && (
         <div className="page escort-list">
-          <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
           <h1 className="logo small">🧭 换乘挑战</h1>
           <p className="sub">乘客要去一个地方，你来当司机送他过去！出发前先听一遍路线，记在脑子里，再凭记忆选坐几号线、往哪个方向、在哪一站换乘。
             <button className="read-btn" onClick={() => escSay("乘客要去一个地方，你来当司机送他过去！出发前先听一遍路线，记在脑子里。路上凭记忆选坐几号线、往哪个方向、在哪一站换乘。忘了也没关系，可以点听提示。每次上车后的第一站和目的地自己开，中间的站会自动驾驶。")}>🔊</button>
@@ -825,7 +877,6 @@ export default function Home() {
             <li>⭐⭐⭐ 自己开的站都精准停车</li>
           </ul>
           <button className="big go wide start-btn" onClick={() => escChoose(esc)}>记住了，出发！🚇</button>
-          <button className="back-btn" onClick={() => setScreen(esc.level ? "levels" : "escortList")}>← 返回</button>
         </div>
       )}
 
@@ -833,7 +884,6 @@ export default function Home() {
         const best = bestChoice(escC, esc.at);
         return (
           <div className="page escort-choose">
-            <button className="back-btn" onClick={() => setScreen(esc.level ? "levels" : "escortList")}>← 放弃任务</button>
             <div className="esc-head">
               <span className="pass-who sm">{esc.m.who}</span>
               <span>{esc.m.name} 要去 <b>{esc.m.to}</b>{esc.mistakes ? ` · 走错 ${esc.mistakes} 次` : ""}</span>
@@ -925,7 +975,6 @@ export default function Home() {
         const next = SKINS[progress.evo + 1];
         return (
           <div className="page garage">
-            <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
             <h1 className="logo small">🧬 列车进化</h1>
             <p className="sub">每上来一位乘客赚 1 枚金币。攒够金币，列车就能进化成更厉害的下一代！</p>
             <div className="coin-bank">🪙 <b>{progress.coins}</b> 枚金币</div>
@@ -967,7 +1016,6 @@ export default function Home() {
 
       {screen === "album" && progress && (
         <div className="page album">
-          <button className="back-btn" onClick={() => setScreen("home")}>← 回到首页</button>
           <h1 className="logo small">📖 集站手册</h1>
           <p className="sub">开过并停靠的车站会被点亮。集齐一条线，就能得到这条线的徽章！</p>
           <div className="panel">

@@ -88,7 +88,7 @@ function parTime(len, vm) {
 // 驾驶画面：负责一位小司机的一整趟行程
 // startPax / startCombo：接着上一段的乘客和连击
 // escort（换乘挑战）：{ auto: 自动驾驶这一站, nextLabel: 结算按钮上的字, badge: 乘客和目的地 }
-export default function Drive({ line, trip, player, onFinish, onQuit, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null }) {
+export default function Drive({ line, trip, player, onFinish, onQuit, backPing = 0, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null }) {
   const auto = !!(escort && escort.auto);
   const lv = LEVELS[line.level];
   const vm = lv.vmax / 3.6;
@@ -100,6 +100,12 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
   const [segIdx, setSegIdx] = useState(0);
   const [phase, setPhase] = useState("ready");
   const [card, setCard] = useState(null);
+  // 退出确认：点“返回”或手机返回手势时先暂停、问一下，不会一碰就退出
+  const [askQuit, setAskQuit] = useState(false);
+  const paused = useRef(false);
+  paused.current = askQuit;
+  const openQuit = () => { input.current.acc = false; input.current.brk = false; setAskQuit(true); };
+  useEffect(() => { if (backPing) setAskQuit((v) => !v); }, [backPing]);
   const [hud, setHud] = useState({ kmh: 0, dist: 0, hint: "go", tip: "", limit: null, over: false, off: null });
   const [banner, setBanner] = useState({ zh: "", en: null });
   const [doorMsg, setDoorMsg] = useState("");
@@ -291,6 +297,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     const set = (e, down) => {
       const k = e.key;
       const ph = g.current && g.current.phase;
+      if (down && k === "Escape") { e.preventDefault(); setAskQuit((v) => !v); return; }
+      if (paused.current) return;
       // 回车：关门 / 发车
       if (down && k === "Enter") { if (ph === "open") act.current.closeDoor(); else act.current.next(); }
       else if (down && (k === "b" || k === "B" || k === "h" || k === "H")) act.current.handleEvent();
@@ -549,7 +557,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
     const frame = (now) => {
       const dt = Math.min(0.05, (now - prev) / 1000);
       prev = now;
-      if (g.current) { step(dt, now); draw(); }
+      if (g.current) { if (!paused.current) step(dt, now); draw(); }
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -600,7 +608,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
   return (
     <div className="drive" style={{ "--line": line.color }}>
       <div className="hud-top">
-        <button className="round-btn" onClick={onQuit} aria-label="退出">✕</button>
+        <button className="quit-btn" onClick={openQuit} aria-label="返回">←<span> 返回</span></button>
         <button className="round-btn" onClick={onMute} aria-label={muted ? "打开声音" : "关闭声音"}>{muted ? "🔇" : "🔊"}</button>
         <div className="line-chip">
           <span className="line-num">{line.id}</span>
@@ -698,6 +706,18 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
 
       <div className="scene" ref={wrapRef}>
         <canvas ref={canvasRef} />
+        {askQuit && (
+          <div className="quit-ask" role="dialog" aria-label="要退出吗">
+            <div className="quit-box">
+              <b>⏸ 暂停了</b>
+              <p>要退出这一趟，回去重新选吗？</p>
+              <div className="quit-row">
+                <button className="big go" onClick={() => setAskQuit(false)}>▶ 继续开车</button>
+                <button className="big alt" onClick={onQuit}>← 退出重选</button>
+              </div>
+            </div>
+          </div>
+        )}
         {/* 小标签浮在画面右上角，出现/消失不会改变画面大小（以前会让画面跳一下） */}
         {!card && !auto && (hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip || escort) && (
           <div className="badges">
