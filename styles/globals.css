@@ -631,3 +631,11 @@ input { font-family: inherit; -webkit-user-select: text; user-select: text; }
 .gs-text b { color: var(--line); font-weight: 900; }
 .hint-btn { align-self: center; margin: 2px auto 6px; display: block; padding: 8px 16px; border-radius: 99px; background: #fff7d1;
   color: #78350f; border: 2px dashed #f59e0b; font-weight: 800; font-size: 15px; }
+
+/* 站名小故事：浮在画面上方，不占布局高度 */
+.story-tip { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2; pointer-events: none;
+  width: min(640px, calc(100% - 24px)); padding: 7px 12px; border-radius: 12px; background: rgba(255, 251, 235, .93);
+  color: #78350f; font-size: 14px; line-height: 1.45; box-shadow: 0 3px 12px rgba(0,0,0,.18); animation: storyIn .4s ease-out; }
+.story-tip b { margin-right: 6px; color: #9a3412; }
+@keyframes storyIn { from { opacity: 0; transform: translate(-50%, -6px); } }
+@media (max-width: 520px) { .story-tip { font-size: 12.5px; padding: 5px 9px; top: 6px; } }

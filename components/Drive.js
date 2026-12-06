@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LEVELS, transfersAt } from "../lib/lines";
 import { say, sfx, speak } from "../lib/sound";
 import { drawScene, STATION_AHEAD } from "./scene";
+import { stationArt } from "../lib/stationStories";
 import { VIPS, VIP_COINS } from "../lib/vips";
 import { START_PASSENGERS, RULES, stopOutcome, LATE_BONUS, EVENT_BONUS, EVENT_PENALTY } from "../lib/rules";
 
@@ -705,6 +706,13 @@ export default function Drive({ line, trip, player, onFinish, onQuit, muted, onM
             {seg.vip && <div className="vip-chip" title={VIPS[seg.vip].name}>{VIPS[seg.vip].icon} {VIPS[seg.vip].need}</div>}
             {hud.limit && <div className={"limit" + (hud.over ? " over" : "")}><b>{hud.limit}</b></div>}
             {hud.ff && phase === "run" && <div className="ff">⏩ 快进</div>}
+          </div>
+        )}
+        {/* 停稳后：墙上壁画画的是什么——站名小故事 */}
+        {card && !card.missed && !auto && stationArt(card.station).story && (
+          <div className="story-tip">
+            <b>📜 {card.station}</b>
+            <span>{stationArt(card.station).story}</span>
           </div>
         )}
       </div>
