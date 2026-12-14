@@ -1,0 +1,6 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "xhigh"
+sandbox_mode = "workspace-write"
+developer_instructions = "实现模拟器、游戏逻辑、算法和复杂重构。只改分配的工作树和文件。 不再委派。仅返回负责事项、变更路径、提交、执行结果和残留风险。"
+[agents]
+enabled = false

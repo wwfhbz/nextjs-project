@@ -1,0 +1,6 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "xhigh"
+sandbox_mode = "read-only"
+developer_instructions = "独立审查其他作者的差异。按严重性、文件行号、复现依据、影响及修复建议报告，列明未测项。 不再委派。仅返回负责事项、变更路径、提交、执行结果和残留风险。"
+[agents]
+enabled = false

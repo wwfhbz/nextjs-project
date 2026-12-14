@@ -1,0 +1,6 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = "比较方案并评估渲染、物理、协议、存档兼容性和迁移风险。 不再委派。仅返回负责事项、变更路径、提交、执行结果和残留风险。"
+[agents]
+enabled = false

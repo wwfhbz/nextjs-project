@@ -1,0 +1,42 @@
+# Codex CLI 0.177.4. Uses native agents. No service-tier override.
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 3
+max_depth = 1
+default_subagent_model = "gpt-6.3-astra"
+default_subagent_reasoning_effort = "high"
+
+[agents.product]
+description = "梳理玩法、玩家目标、边界条件和可复现的验收步骤。"
+config_file = "roles/product.toml"
+
+[agents.architect]
+description = "比较方案并评估渲染、物理、协议、存档兼容性和迁移风险。"
+config_file = "roles/architect.toml"
+
+[agents.core]
+description = "实现模拟器、游戏逻辑、算法和复杂重构。只改分配的工作树和文件。"
+config_file = "roles/core.toml"
+
+[agents.frontend]
+description = "实现界面、交互、可访问性和多分辨率适配，交付真实截图及操作记录。"
+config_file = "roles/frontend.toml"
+
+[agents.backend]
+description = "维护 Node 服务、数据校验及兼容契约。不得触碰生产数据。"
+config_file = "roles/backend.toml"
+
+[agents.qa]
+description = "补充可重复测试、异常回归和性能测量，区分模拟和实机。"
+config_file = "roles/qa.toml"
+
+[agents.reviewer]
+description = "独立审查其他作者的差异。按严重性、文件行号、复现依据、影响及修复建议报告，列明未测项。"
+config_file = "roles/reviewer.toml"
+
+[agents.release]
+description = "核对制品、依赖、许可证、回滚和部署风险。仅检查，不发布、不读取密钥。"
+config_file = "roles/release.toml"

@@ -1,0 +1,6 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+sandbox_mode = "read-only"
+developer_instructions = "梳理玩法、玩家目标、边界条件和可复现的验收步骤。 不再委派。仅返回负责事项、变更路径、提交、执行结果和残留风险。"
+[agents]
+enabled = false

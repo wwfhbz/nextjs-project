@@ -1,0 +1,6 @@
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+sandbox_mode = "workspace-write"
+developer_instructions = "实现界面、交互、可访问性和多分辨率适配，交付真实截图及操作记录。 不再委派。仅返回负责事项、变更路径、提交、执行结果和残留风险。"
+[agents]
+enabled = false
