@@ -1,9 +1,14 @@
 import Head from "next/head";
-import { useEffect, useRef, useState } from "react";
+import { Settings, Terminal, useSettings } from "../components/Terminal";
+import { useMenuControls } from "../components/menuControls";
+import { Practice, Debrief } from "../components/Practice";
+import { practiceTrip, recordPractice } from "../lib/practice";
+import { sessionProgress, saveStatus } from "../lib/progress";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
-import { canSpeak, say, setMuted, sfx } from "../lib/sound";
-import { ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
+import { canSpeak, say, setMuted, setVolumes, sfx } from "../lib/sound";
+import { withSaveLock, ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
@@ -22,7 +27,12 @@ const LENGTHS = [
 const KEY = "metro-rush-board-v2";
 
 function loadBoard() {
-  try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; }
+  try {
+    const board = JSON.parse(localStorage.getItem(KEY));
+    if (!board || Array.isArray(board) || typeof board !== "object") return {};
+    return Object.fromEntries(Object.entries(board).filter(([,list]) => Array.isArray(list)).map(([k,list]) =>
+      [k,list.filter(r => typeof r?.name === "string" && Number.isFinite(r.passengers) && Number.isFinite(r.score)).slice(0,10)]));
+  } catch { return {}; }
 }
 function saveScore(id, entry) {
   const b = loadBoard();
@@ -33,9 +43,9 @@ function saveScore(id, entry) {
   return b;
 }
 // 首页“读给我听”：给还不认字的小朋友
-const HOW_TO = "怎么开地铁？先看前面的信号灯：红灯上面有数字在倒数，要等一等，不能按加速。变成绿灯以后，马上按住绿色的加速按钮，列车就出发，绿灯一亮就走是完美起步，能多拿金币。快到站的时候，按住红色的刹车按钮，" +
+const HOW_TO = "怎么开地铁？先看前面的信号灯，红灯倒数时要等一等，不能按加速。变成绿灯以后，马上按住右边的加速按钮，列车就出发。快到站的时候，按住左边的刹车按钮，" +
   "让车头的绿色小箭头对准红色的停车牌。停稳以后车门会自动打开，" +
-  "乘客上完了再按橙色的关门按钮。如果有乘客跑过来，先等一等他。路上听到提示，就按中间黄色的按钮。" +
+  "乘客上完了再按关门按钮。如果有乘客跑过来，先等一等他。路上听到提示，就按中间黄色的按钮。" +
   "停得越准，上车的乘客越多，车上乘客最多的小司机获胜！";
 
 // 称号：和“每站都精准停车”的满分人数比
@@ -62,7 +72,11 @@ export default function Home() {
   const [turn, setTurn] = useState(0);
   const [all, setAll] = useState([]);
   const [board, setBoard] = useState({});
-  const [mute, setMute] = useState(false);
+  const [prefs, change] = useSettings();
+  const { mute } = prefs;
+  const toggle = () => change({ mute: !mute });
+  const [practice, setPractice] = useState(false);
+  const [record, setRecord] = useState(null);
   const [daily, setDaily] = useState(null); // 今日挑战计划，普通模式为 null
   const [progress, setProgress] = useState(null);
   const [fresh, setFresh] = useState([]); // 本局新解锁的成就
@@ -80,12 +94,37 @@ export default function Home() {
 
   useEffect(() => {
     setBoard(loadBoard());
-    setProgress(loadProgress());
-    const plan = dailyPlan(todayKey());
-    setToday(plan);
-    fetchDaily(plan.key, 10).then(setGlobalTop);
+    async function reload() {
+      try { await withSaveLock(() => setProgress(loadProgress())); }
+      catch { setProgress(sessionProgress()); }
+    }
+    reload();
+    const refresh = e => {
+      if (e.key === "metro-rush-progress-v1") reload();
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
   }, []);
-  useEffect(() => setMuted(mute), [mute]);
+  useMenuControls(screen, poster);
+  useEffect(() => {
+    if (screen !== "home") return;
+    const refresh = () => {
+      const key = todayKey();
+      setToday(old => old?.key === key ? old : dailyPlan(key));
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [screen]);
+  useEffect(() => {
+    if (!today) return;
+    let current = true;
+    setGlobalTop(null);
+    fetchDaily(today.key, 10).then(board => { if (current) setGlobalTop(board); });
+    return () => { current = false; };
+  }, [today]);
+  useEffect(() => { setMuted(mute); setVolumes(prefs); }, [prefs]);
 
   // ---- 返回上一页 ----
   // 每一页的“上一页”。手机的返回手势/返回键、页面左上角的“← 返回”都走这里，
@@ -94,6 +133,8 @@ export default function Home() {
   function parentOf(sc) {
     switch (sc) {
       case "home": return null;
+      case "setup": return daily ? "home" : "lines";
+      case "practiceDone": return "setup";
       case "levelIntro": return "levels";
       case "escortIntro": case "escortChoose": case "escortStop": case "escortDone":
         return esc && esc.level ? "levels" : "escortList";
@@ -102,13 +143,13 @@ export default function Home() {
     }
   }
   function backLabel(sc, to) {
-    if (sc === "setup") return "换条线路";
+    if (sc === "setup" && !daily) return "换条线路";
     if (sc === "escortChoose" || sc === "escortStop") return "放弃任务";
     return { home: "回到首页", setup: "重新选车", levels: "关卡地图", escortList: "任务列表" }[to] || "返回";
   }
   const [backPing, setBackPing] = useState(0);
   const nav = useRef({});
-  nav.current = { screen, parent: parentOf(screen) };
+  nav.current = { screen, runId, parent: parentOf(screen) };
   // 离开首页时，在浏览器历史里垫一层：按返回只会回到上一页，不会离开游戏
   useEffect(() => {
     if (screen !== "home" && !(window.history.state && window.history.state.metroGuard)) {
@@ -151,7 +192,17 @@ export default function Home() {
     setScreen("play");
   }
 
+  function train(t) {
+    sfx.unlock();
+    setPk(false);
+    setMission(null);
+    setPractice(true);
+    beginRun(line, t);
+  }
+
   function start() {
+    setRunId(n => n + 1);
+    setPractice(false);
     sfx.unlock();
     setMission(null);
     if (daily) {
@@ -166,7 +217,7 @@ export default function Home() {
         setTrip(buildTrip(line, dir > 0 ? first : first + stops, dir, stops));
       } else {
         // 自由模式：接着上次停下的站、同一个方向往下开；开到终点站就掉头往回开
-        const leg = nextLeg(line, loadProgress().linePos[line.id], stops);
+        const leg = nextLeg(line, progress?.linePos[line.id], stops);
         setTrip(buildTrip(line, leg.startIndex, leg.dir, leg.stops));
       }
     }
@@ -177,7 +228,28 @@ export default function Home() {
     setScreen("play");
   }
 
-  function finish(results) {
+  const saving = useRef(false);
+  const [saveError, setSaveError] = useState("");
+  async function finish(results) {
+    if (saving.current) return;
+    saving.current = true;
+    const current = nav.current;
+    try {
+      await withSaveLock(() => {
+        if (nav.current.screen !== "play" || current.runId !== nav.current.runId) return;
+        setSaveError("");
+        settle(results);
+      });
+    } catch {
+      setSaveError("结算未完成，请检查本机存储后重试。");
+    } finally { saving.current = false; }
+  }
+  function settle(results) {
+    if (practice) {
+      setRecord({ ...recordPractice(trip, results[0]), result: results[0] });
+      setScreen("practiceDone");
+      return;
+    }
     if (mission && mission.kind === "escort") return escArrive(results);
     if (mission) return finishMission(results);
     const list = [...all, results];
@@ -216,6 +288,7 @@ export default function Home() {
 
   // ---------- 闯关 ----------
   function openLevel(level) {
+    setPractice(false);
     sfx.unlock();
     setPk(false);
     setDaily(null);
@@ -252,7 +325,8 @@ export default function Home() {
   //         results 每一站的结果, auto 这一站是不是自动驾驶, msg 乘客说的话, level 闯关关卡,
   //         hints 听了几次提示, hintNow 这一步刚听过提示（按钮发光） }
   // 玩法：出发前听一遍路线讲解（一步一步高亮），路上凭记忆选；忘了可以点“听提示”
-  const escC = esc ? costToGo(esc.m.to) : null;
+  const destination = esc?.m.to;
+  const escC = useMemo(() => destination ? costToGo(destination) : null, [destination]);
   const escRun = !!(esc && mission && mission.kind === "escort");
   // 路上默认不给提示（凭记忆）；走错两次、或者刚听了提示，才显示路线、按钮发光
   const escHint = esc ? (esc.help || esc.hintNow ? "full" : "none") : null;
@@ -260,6 +334,7 @@ export default function Home() {
   const escSay = (text) => say(text, { interrupt: true });
 
   function startEscort(m, level = null) {
+    setPractice(false);
     sfx.unlock();
     setPk(false);
     setDaily(null);
@@ -272,6 +347,9 @@ export default function Home() {
   }
   // 路线讲解：一步一句地念，念到哪一步就把哪一步点亮
   const guideTimer = useRef(0);
+  useEffect(() => {
+    if (screen === "escortIntro") return () => clearTimeout(guideTimer.current);
+  }, [screen]);
   function playGuide(m, intro = "") {
     const steps = routeSteps(m.from, m.to);
     clearTimeout(guideTimer.current);
@@ -281,7 +359,7 @@ export default function Home() {
     steps.forEach((st, i) => say(st.speech, { onStart: () => setGuideStep(i) }));
     say("记住了吗？记住了就出发吧！", { onStart: () => setGuideStep(steps.length) });
     // 有的浏览器不报告“开始说话”，过一会儿还没动静就把字全显示出来
-    guideTimer.current = setTimeout(() => setGuideStep((g) => (g < 0 ? steps.length : g)), 9000);
+    guideTimer.current = setTimeout(() => setGuideStep(steps.length), 9000);
   }
   // 忘了路线：只告诉眼下这一步（简单难度不扣星）
   function escAskHint(ride) {
@@ -420,6 +498,7 @@ export default function Home() {
     setScreen("setup");
   }
   function openLine(l) {
+    setStops(3);
     sfx.unlock();
     setDaily(null);
     setLine(l);
@@ -437,14 +516,15 @@ export default function Home() {
       setPosterBusy(false);
     }
   }
-  const myDaily = progress && today && progress.daily[today.key];
+  const target = LEVEL_LIST.find(l => !progress?.levels[l.id]) || LEVEL_LIST.find(l => progress.levels[l.id] < 3) || LEVEL_LIST[0];
   const visitedCount = progress ? Object.values(progress.visited).reduce((n, v) => n + v.length, 0) : 0;
   const totalStations = LINES.reduce((n, l) => n + l.stations.length, 0);
 
   return (
-    <div className={"app" + (screen !== "home" && screen !== "play" ? " with-back" : "")}>
+    <div className={"app" + (prefs.calm ? " calm" : "") + (screen !== "home" && screen !== "play" ? " with-back" : "")}>
       <Head>
-        <title>地铁冲冲冲！开合肥地铁小游戏</title>
+        <title>地铁冲冲冲！ · Metro Rush</title>
+        <link rel="preload" as="image" href="/last-light.webp" />
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
         <link rel="icon" href="/favicon.ico" />
       </Head>
@@ -456,65 +536,20 @@ export default function Home() {
         </button>
       )}
 
-      {screen !== "play" && <button className="mute" onClick={() => setMute(!mute)} aria-label={mute ? "打开声音" : "关闭声音"}>{mute ? "🔇" : "🔊"}</button>}
-
+      {screen !== "play" && screen !== "home" && <button className="mute" onClick={toggle} aria-label={mute ? "打开声音" : "关闭声音"}>{mute ? "🔇" : "🔊"}</button>}
       {screen === "home" && (
-        <div className="page home">
-          <header className="hero">
-            <TrainArt />
-            <h1 className="logo">地铁冲冲冲！</h1>
-            <p className="sub">当一回合肥地铁小司机：精准停车接乘客，看谁的车上人最多！</p>
-          </header>
-
-          <div className="mission-cards">
-            <button className="mission-card levels-card" onClick={() => { sfx.unlock(); setScreen("levels"); }}>
-              <span className="mc-icon">🗺️</span>
-              <span className="mc-body">
-                <b>闯关模式</b>
-                <span>24 关 · 已拿 ⭐ {starsTotal} / 72 · {rank.icon} {rank.name}</span>
-              </span>
-              <span className="lc-go">▶</span>
-            </button>
-            <button className="mission-card puzzle-card" onClick={() => { sfx.unlock(); setScreen("escortList"); }}>
-              <span className="mc-icon">🧭</span>
-              <span className="mc-body">
-                <b>换乘挑战</b>
-                <span>护送乘客去目的地 · 目的地卡片 {progress ? (progress.escortCards || []).length : 0} / 12</span>
-              </span>
-              <span className="lc-go">▶</span>
-            </button>
-          </div>
-
-          {today && (
-            <div className="quick three">
-              <button className="daily-card" style={{ "--line": today.line.color }} onClick={openDaily}>
-                <span className="dc-tag">📅 今日挑战</span>
-                <b>{today.line.name}</b>
-                <span className="dc-route">
-                  {buildTrip(today.line, today.startIndex, today.dir, today.stops).names[0]} →{" "}
-                  {buildTrip(today.line, today.startIndex, today.dir, today.stops).names[today.stops]} · {today.stops} 站
-                </span>
-                <span className="dc-best">{myDaily ? `今天最好：${myDaily.passengers} 人` : "每天一题，和同学比比谁接的人多！"}</span>
-                {globalTop && globalTop.total > 0 && (
-                  <span className="dc-global">🌏 今天全城 {globalTop.total} 位司机参加 · 第一名 {globalTop.top[0].name} {globalTop.top[0].passengers} 人</span>
-                )}
-              </button>
-              <button className="album-card" onClick={() => setScreen("album")}>
-                <span className="dc-tag">📖 集站手册</span>
-                <b>{visitedCount} / {totalStations}</b>
-                <span className="dc-route">已点亮的车站</span>
-                <span className="dc-best">🏅 成就 {progress ? progress.unlocked.length : 0} / {ACHIEVEMENTS.length}</span>
-              </button>
-              <button className="album-card garage-card" onClick={() => setScreen("garage")}>
-                <span className="dc-tag">🧬 列车进化</span>
-                <b>🪙 {progress ? progress.coins : 0}</b>
-                <span className="dc-route">攒金币，让列车进化</span>
-                <span className="dc-best">现在：{skinById(progress && progress.skin).name}</span>
-              </button>
-            </div>
-          )}
-
-          <h2 className="step-title"><span className="step-no">1</span>选一条线路</h2>
+        <Terminal go={setScreen} play={openLevel} target={target} progress={progress} stars={starsTotal}
+          rank={rank} daily={today} openDaily={openDaily} mute={mute} toggle={toggle}
+          stations={visitedCount + " / " + totalStations} />
+      )}
+      {screen === "settings" && <Settings prefs={prefs} change={change} restored={setProgress}/>}
+      {screen === "practiceDone" && record && <Debrief trip={trip} record={record} result={record.result}
+        retry={() => train(trip)} next={() => train(practiceTrip(line, trip.endIndex, trip.dir))}
+        leave={() => setScreen("setup")} />}
+      {screen === "lines" && (
+        <div className="page line-select">
+          <h1 className="logo small">自由驾驶</h1>
+          <p className="sub">沿途接客、双人比拼，或挑一段线路练习停车。每条线都能从上次停下的车站继续。</p>
           <div className="lines">
             {LINES.map((l) => {
               const km = l.dist.reduce((x, y) => x + y, 0) / 1000;
@@ -536,8 +571,23 @@ export default function Home() {
             })}
           </div>
 
+          <button className="big alt wide" onClick={() => setScreen("how")}>查看驾驶指南</button>
+        </div>
+      )}
+      {screen === "how" && (
+        <div className="page manual">
+          <h1 className="logo small">驾驶指南</h1>
+          <div className="panel bindings">
+            <b>操作</b><b>键盘</b><b>标准手柄</b>
+            <span>加速 / 制动</span><span>W / S 或 ↑ / ↓</span><span>RT / LT</span>
+            <span>响应事件</span><span>B 或 H</span><span>X 或 Y</span>
+            <span>确认 / 关门</span><span>Enter</span><span>A</span>
+            <span>暂停 / 返回</span><span>Esc</span><span>Start / B</span>
+            <span>菜单选择</span><span>方向键</span><span>十字键</span>
+          </div>
+          <p className="note">可触摸或按住屏幕上的踏板。空格也可刹车。桌面版按 F11 切换全屏。</p>
           <h2 className="step-title">
-            <span className="step-no">2</span>怎么开地铁？
+            <span className="step-no">1</span>怎么开地铁？
             <button className="read-btn" onClick={() => { sfx.unlock(); say(HOW_TO, { interrupt: true }); }}>🔊 读给我听</button>
           </h2>
           <div className="how-cards">
@@ -549,7 +599,7 @@ export default function Home() {
             <div className="how-card"><span className="hc-icon limit">50</span><b>看到限速牌</b><span>要减到牌子上的速度以下</span></div>
           </div>
 
-          <h2 className="step-title"><span className="step-no">3</span>接乘客，比人数</h2>
+          <h2 className="step-title"><span className="step-no">2</span>接乘客，比人数</h2>
           <div className="rule-cards">
             <div className="rule precise"><b>🎯 精准停车</b><span>上车 {RULES.precise.board} 人</span><span>下车 {RULES.precise.alight} 人</span></div>
             <div className="rule rough"><b>😅 没停准</b><span>上车 {RULES.rough.board} 人</span><span>下车 {RULES.rough.alight} 人</span></div>
@@ -583,7 +633,7 @@ export default function Home() {
           </div>
 
           <div className="panel">
-            <h3>几个人玩？</h3>
+            <h3>驾驶模式</h3>
             <div className="choice">
               <button className={!pk ? "on" : ""} onClick={() => setPk(false)}><span>🧑‍✈️</span>一个人挑战</button>
               <button className={pk ? "on" : ""} onClick={() => setPk(true)}><span>⚔️</span>两个人比赛</button>
@@ -597,7 +647,7 @@ export default function Home() {
                   🚇 {pos ? "接着上次开：" : "从起点站出发："}从 <b>{line.stations[leg.startIndex]}</b> 出发，开往 <b>{end}</b> 方向，
                   {leg.stops < stops ? `离终点站只剩 ${leg.stops} 站` : `开 ${leg.stops} 站`}
                   {leg.turned && <span>上次已经开到终点站，这次掉头往回开。</span>}
-                  {pos && <button className="reset-pos" onClick={() => setProgress(clearLinePos(line.id))}>从头开始</button>}
+                  {pos && <button className="reset-pos" onClick={() => withSaveLock(() => setProgress(clearLinePos(line.id)))}>从头开始</button>}
                 </div>
               );
             })()}
@@ -631,9 +681,11 @@ export default function Home() {
             </div>
             {daily && apiEnabled() && <p className="note">🌏 今日挑战的成绩会上全城排行榜，名字请用昵称，不要写真实姓名哦。</p>}
             {pk && <p className="note">两位司机轮流开同一段路，最后车上乘客多的获胜！</p>}
-            <button className="big go wide start-btn" onClick={start}>出发！🚇</button>
+            <button className="big go wide start-btn" onClick={start}>出发 →</button>
           </div>
 
+          {!daily && <Practice line={line} start={train} />}
+          {daily && progress?.daily[daily.key] && <p className="note">今日最佳　{progress.daily[daily.key].passengers} 位乘客</p>}
           {daily && globalTop && <GlobalBoard data={globalTop} />}
           <div className="panel">
             <h3>🏆 {daily ? `今日挑战 ${daily.key}` : `${line.name} · ${stops} 站`} 本机排行榜</h3>
@@ -646,10 +698,13 @@ export default function Home() {
         </div>
       )}
 
+      {screen === "play" && saveError && <div className="save-error" role="alert">{saveError}</div>}
+      {screen === "home" && progress && saveStatus() === "unavailable" &&
+        <div className="save-error" role="alert">无法保证本机保存。离开前请从设置导出进度。</div>}
       {screen === "play" && (
         <Drive key={`${runId}-${turn}`} line={line} trip={trip} player={players[turn] || "小司机"}
           onFinish={finish} onQuit={() => setScreen(quitTarget())} backPing={backPing}
-          muted={mute} onMute={() => setMute(!mute)} skin={skinById(progress && progress.skin)}
+          muted={mute} onMute={toggle} skin={skinById(progress && progress.skin)} practice={practice}
           startPax={escRun && esc.results.length ? pax(esc.results) : START_PASSENGERS}
           startCombo={escRun && esc.results.length ? (esc.results[esc.results.length - 1].combo || 0) : 0}
           escort={escRun ? escDriveProps() : null} />
@@ -699,7 +754,7 @@ export default function Home() {
                 <div className="totalscore">{pax(rs)}<small> 位乘客</small></div>
                 <p className="note">
                   驾驶分 {sum(rs)} · 精准停车 {rs.filter((r) => r.kind === "precise").length}/{rs.length} 站
-                  · 最高连击 {Math.max(0, ...rs.map((r) => r.combo || 0))} · 🪙 赚了 <b>{rs.reduce((n, r) => n + (r.coins || 0), 0)}</b> 金币
+                  · 最高连击 {Math.max(0, ...rs.map((r) => r.combo || 0))} · 🪙 赚了 <b>{rs.reduce((n, r) => n + (r.credited ?? r.coins ?? 0), 0)}</b> 金币
                 </p>
                 {daily && myRanks[p] && (
                   <p className="global-rank">🌏 全城第 <b>{myRanks[p].rank}</b> 名（今天共 {myRanks[p].total} 位司机）</p>
@@ -789,7 +844,8 @@ export default function Home() {
           <ul className="goal-list big">
             {mission.level.goals.map((g, i) => <li key={i}>{"⭐".repeat(i + 1)} {g.text}</li>)}
           </ul>
-          <button className="big go wide start-btn" onClick={() => beginRun()}>开始！🚇</button>
+          {mission.level.id === 1 && <p className="note">等绿灯亮起，按住 W 或 ↑ 加速。接近车站时按 S 或 ↓ 刹车，停稳后按 Enter 关门。</p>}
+          <button className="big go wide start-btn" onClick={() => beginRun()}>进入驾驶台 →</button>
         </div>
       )}
 
@@ -990,17 +1046,18 @@ export default function Home() {
                     <b>{got || isNext ? sk.name : "？？？"}</b>
                     <span className="skin-desc">{got || isNext ? sk.desc : `再进化 ${i - progress.evo} 次就能见到它`}</span>
                     {using ? <button className="skin-btn using" disabled>✔ 正在开</button>
-                      : got ? <button className="skin-btn" onClick={() => setProgress(equipSkin(sk.id))}>开这辆</button>
+                      : got ? <button className="skin-btn" onClick={() => withSaveLock(() => setProgress(equipSkin(sk.id)))}>开这辆</button>
                       : isNext ? (
                         <button className="skin-btn buy" disabled={progress.coins < sk.price}
-                          onClick={() => {
+                          onClick={() => withSaveLock(() => {
+                            if (loadProgress().evo !== i - 1) return;
                             const r = evolve();
                             if (r.ok) {
                               setProgress(r.p); sfx.win();
                               say(`进化成功！现在开的是${sk.name}！`, { interrupt: true });
                               if (r.fresh.length) setFresh(r.fresh);
                             }
-                          }}>
+                          })}>
                           🧬 进化 🪙 {sk.price}{progress.coins < sk.price ? `（还差 ${sk.price - progress.coins}）` : ""}
                         </button>
                       ) : <button className="skin-btn" disabled>🔒 先进化上一代</button>}
@@ -1071,31 +1128,6 @@ export default function Home() {
         </div>
       )}
     </div>
-  );
-}
-
-// 首页插画：合肥地铁 B 型车车头
-function TrainArt() {
-  return (
-    <svg className="train-art" viewBox="0 0 320 120" aria-hidden="true">
-      <defs>
-        <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="1" stopColor="#c9d0da" />
-        </linearGradient>
-      </defs>
-      <rect x="0" y="104" width="320" height="6" rx="3" fill="#7d8494" />
-      <path d="M8 22 H232 C270 22 296 46 300 78 V98 H8 Z" fill="url(#steel)" stroke="#8f98a6" strokeWidth="2" />
-      <path d="M238 30 C266 32 286 50 291 72 H238 Z" fill="#1b2638" />
-      <rect x="8" y="42" width="210" height="26" fill="#22314a" />
-      {[0, 1, 2, 3, 4].map((i) => <rect key={i} x={20 + i * 44} y="34" width="20" height="62" fill="#d5dbe4" stroke="#8f98a6" />)}
-      <rect x="8" y="78" width="292" height="8" fill="#e53935" />
-      <rect x="8" y="36" width="230" height="3" fill="#e53935" />
-      <rect x="244" y="24" width="40" height="8" rx="2" fill="#111" />
-      <text x="264" y="30.5" fontSize="6.5" fill="#ffb300" textAnchor="middle" fontWeight="bold">1号线 九联圩</text>
-      <circle cx="292" cy="90" r="3.5" fill="#fffde7" />
-      {[40, 70, 160, 190].map((x) => <circle key={x} cx={x} cy="103" r="7" fill="#1a1d23" />)}
-    </svg>
   );
 }
 

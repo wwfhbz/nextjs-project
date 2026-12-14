@@ -33,7 +33,7 @@ async function openCab() {
     await page.addScriptTag({ content: `
       const modules = {react: React, sound: {
         say() {}, speak() {}, sfx: new Proxy({}, { get: () => () => {} }),
-        setTrainAudio(speed, paused) { window.audio = [speed, paused]; },
+        setTrainAudio(speed, paused = false) { window.audio = [speed, paused]; },
       }};
       function load(id, fn) {
         const m = {exports:{}};
@@ -50,6 +50,7 @@ async function openCab() {
       window.pads = [];
       navigator.getGamepads = () => window.pads;
       window.pad = (...indices) => {
+        if (!window.pads.length) window.dispatchEvent(Object.assign(new Event("gamepadconnected"), {gamepad:{index:0}}));
         window.pads = [{index: 0, mapping: "standard", buttons: Array.from({length: 17},
           (_, i) => ({pressed: indices.includes(i)})), axes:[0,0]}];
         advance(1);
@@ -176,7 +177,16 @@ if (require.main === module) test("驾驶台多尺寸、暂停、手柄、事件
   await page.evaluate(() => { window.result=null; mount(1, {}, true); });
   await run(200);
   assert.equal(await page.evaluate(() => window.result[0].onboard), 100);
+  await page.evaluate(() => { mount(); advance(103); });
+  await page.keyboard.down("s");
+  await page.keyboard.down("w");
+  await run(42);
+  assert.equal((await audio())[0], 0);
+  await page.keyboard.up("s");
+  await run(5);
+  assert.equal(await page.locator(".cab-feedback").count(), 0);
+  await page.keyboard.up("w");
   await page.evaluate(() => unmount());
-  assert.deepEqual(await audio(), [0, true]);
+  assert.deepEqual(await audio(), [0, false]);
   assert.deepEqual(errors, []);
 });

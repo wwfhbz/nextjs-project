@@ -5,7 +5,7 @@ import { drawScene, STATION_AHEAD } from "./scene";
 import { stationArt } from "../lib/stationStories";
 import { VIPS, VIP_COINS } from "../lib/vips";
 import { START_PASSENGERS, RULES, stopOutcome, LATE_BONUS, EVENT_BONUS, EVENT_PENALTY } from "../lib/rules";
-import { BRK, controls, forecast, gamepadInput, keyAction, padReader } from "../lib/driving";
+import { BRK, controls, devices, forecast, gamepadInput, keyAction, padReader } from "../lib/driving";
 
 const ACC = 2.4; // 加速 m/s²
 const DRAG = 0.12; // 滑行时的阻力
@@ -88,7 +88,7 @@ function parTime(len, vm) {
 // 驾驶画面：负责一位小司机的一整趟行程
 // startPax / startCombo：接着上一段的乘客和连击
 // escort（换乘挑战）：{ auto: 自动驾驶这一站, nextLabel: 结算按钮上的字, badge: 乘客和目的地 }
-export default function Drive({ line, trip, player, onFinish, onQuit, backPing = 0, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null }) {
+export default function Drive({ line, trip, player, onFinish, onQuit, backPing = 0, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null, practice = false }) {
   const auto = !!(escort && escort.auto);
   const lv = LEVELS[line.level];
   const vm = lv.vmax / 3.6;
@@ -294,7 +294,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     const out = auto ? { alight: 0, board: 0, onboard: before, combo, mult: 1 } : stopOutcome(before, combo, p);
     // 特殊乘客：做到了送感谢卡和金币（不影响乘客人数，所以不影响排行榜）
     const vipOk = !!(p.vip && VIPS[p.vip].check({ ...p, bonus: p.bonus }));
-    const r = { ...p, before, ...out, vipOk, coins: out.board + (vipOk ? VIP_COINS : 0) + (p.start === "perfect" ? START_COINS : 0) };
+    const r = { ...p, before, ...out, vipOk, coins: practice ? 0 : out.board + (vipOk ? VIP_COINS : 0) + (p.start === "perfect" ? START_COINS : 0) };
     s.load = r.onboard;
     results.current.push(r);
     s.phase = "done";
@@ -384,13 +384,16 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
 
   const activePad = useRef(null);
   function pollPad() {
-    let pads;
-    try { pads = navigator.getGamepads?.(); } catch { return; }
-    if (!pads) return;
+    const pads = devices();
     let state = null;
     for (const device of pads) {
       if (!device || (activePad.current !== null && device.index !== activePad.current)) continue;
       state = gamepadInput(device);
+      // 菜单中尚未松开的确认键不能抢占驾驶手柄。
+      if (state && activePad.current === null && state.confirm && g.current.phase === "ready") {
+        state = null;
+        continue;
+      }
       if (state && Object.values(state).some(Boolean)) {
         if (activePad.current === null) activePad.current = device.index;
         break;
@@ -440,7 +443,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     const resize = () => {
       if (!wrapRef.current) return; // 已经切到下一站（组件卸载）时，迟到的尺寸回调直接忽略
       const r = wrapRef.current.getBoundingClientRect();
-      const d = window.devicePixelRatio || 1;
+      // 高密度手机及 4K 屏限制物理像素数，保持 CSS 坐标和判定完全一致。
+      const d = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4e6 / Math.max(1, r.width * r.height)));
       const w = Math.round(r.width * d), h = Math.round(r.height * d);
       if (w === canvas.width && h === canvas.height && W) return;
       W = r.width; H = r.height;
@@ -486,11 +490,11 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
           say("红灯不能走！松开加速，等绿灯亮了再出发！", { interrupt: true });
         }
       }
-      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc) {
+      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc && !inp.brk) {
         // 起步：绿灯后 1.5 秒内、没抢跑 = 完美起步
         if (!s.jumped && !auto && (now - s.greenAt) / 1000 <= PERFECT_START) {
           s.start = "perfect";
-          s.alert = { text: `完美起步 · 金币 +${START_COINS}`, kind: "ok", until: now + 2200 };
+          s.alert = { text: practice ? "完美起步" : `完美起步 · 金币 +${START_COINS}`, kind: "ok", until: now + 2200 };
           sfx.good();
         }
         s.phase = "run";
@@ -620,7 +624,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
         if (s.boardAnim >= 1 && !s.canClose) {
           s.canClose = true;
           setCanClose(true);
-          if (!s.lateWill && !auto) say("乘客上完啦，按橙色的关门按钮。");
+          if (!s.lateWill && !auto) say("乘客上完啦，按关门按钮。");
         }
       } else if (s.phase === "closing") {
         s.door = Math.max(0, s.door - dt * 1.4);
@@ -651,23 +655,27 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
 
     const frame = (now) => {
       pollPad();
-      const dt = resumed.current ? 0 : Math.min(0.05, Math.max(0, now - prev) / 1000);
+      const elapsed = resumed.current ? 0 : Math.max(0, now - prev);
+      const dt = Math.min(0.05, elapsed / 1000);
       resumed.current = false;
       prev = now;
       const s = g.current;
       if (s && !paused.current) {
-        // 只累积实际游戏帧，暂停期间完美起步、事件和消息倒计时一并冻结。
-        s.clock += dt * 1000;
-        step(dt, s.clock);
-        setTrainAudio(s.v * 3.6, false);
-        draw();
+        // 奖励按未暂停的真实时间计算，只有物理步长需要上限。
+        s.clock += elapsed;
+        if (s.phase !== "done" || s.rewardAt) {
+          step(dt, s.clock);
+          setTrainAudio(s.v * 3.6, false);
+          draw();
+        }
       } else setTrainAudio(0, true);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
-      setTrainAudio(0, true);
+      // 父组件可能已开始播报本局成绩，卸载时仅释放牵引声。
+      setTrainAudio(0);
       window.removeEventListener("resize", resize);
       if (ro) ro.disconnect();
     };
@@ -745,6 +753,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
       <div className="scene cab-window" ref={wrapRef}>
         <canvas ref={canvasRef} aria-label={seg.from + " 至 " + seg.to + " 行车画面"} />
         {!card && <div className="cab-tags">
+          {practice && <span>单站特训</span>}
           {escort && <span>{escort.badge}</span>}
           {hud.work && <span>前方施工 · 限速 40 km/h</span>}
           {seg.vip && <span title={VIPS[seg.vip].name}>乘客心愿 · {VIPS[seg.vip].need}</span>}
@@ -779,9 +788,9 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
           </div>
           <div className="cab-breakdown">
             <strong>上车 +{card.board}　下车 −{card.alight}　车上 {card.before} → {card.onboard} 人</strong>
-            <div>停车 +{card.precision}　准点 +{card.bonus}　超速 −{card.penalty}　金币 +{card.coins}</div>
+            <div>停车 +{card.precision}　准点 +{card.bonus}　超速 −{card.penalty}　{practice ? "特训不计金币" : "金币 +" + card.coins}</div>
             <div className="cab-extras">
-              {card.start === "perfect" && <span>完美起步 +{START_COINS} 金币</span>}
+              {card.start === "perfect" && <span>完美起步{!practice && " +" + START_COINS + " 金币"}</span>}
               {card.start === "jump" && <span>红灯抢跑</span>}
               {card.mult > 1 && <span>连击 {card.combo} · 上车 ×{card.mult}</span>}
               {card.lateBonus && <span>等到乘客 +{LATE_BONUS}</span>}

@@ -24,7 +24,10 @@ try {
       '--log-net-log=' + netlog,
       '--user-data-dir=' + profile, path.join(root, 'test', 'observe.cjs'), asar, phase,
     ], { encoding: 'utf8', timeout: 30000, windowsHide: true });
-    if (result.error) throw result.error;
+    if (result.error) {
+      console.error(result.stdout, result.stderr);
+      throw result.error;
+    }
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(await readFile(path.join(profile, phase + '.ok'), 'utf8'), 'closed');
     const { events } = JSON.parse(await readFile(netlog, 'utf8'));

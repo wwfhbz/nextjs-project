@@ -28,10 +28,12 @@ function openGame() {
   profile.setPermissionRequestHandler((_wc, _permission, reply) => reply(false));
   profile.setPermissionCheckHandler(() => false);
   profile.webRequest.onBeforeRequest(({ url, method }, reply) => {
-    reply({ cancel: !asset(url, method) && !url.startsWith('data:image/png;base64,') });
+    reply({ cancel: !asset(url, method) && !url.startsWith('data:image/png;base64,') && !url.startsWith('blob:metro://game/') });
   });
   profile.on('will-download', (event, item) => {
-    // Only allow the game's local PNG result poster.
+    // A progress export is a local JSON blob with a game-controlled filename.
+    if (item.getURL().startsWith('blob:metro://game/') && item.getMimeType() === 'application/json' &&
+        /^MetroRush-\d{4}-\d{2}-\d{2}\.json$/.test(item.getFilename())) return;
     if (!item.getURL().startsWith('data:image/png;base64,') ||
         !item.getFilename().toLowerCase().endsWith('.png')) event.preventDefault();
   });

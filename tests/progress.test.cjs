@@ -398,6 +398,14 @@ test("锁请求被拒绝时不绕过锁执行结算", async (t) => {
   mockNavigator(t, { locks: { request: () => Promise.reject(new Error("锁请求失败")) } });
   await assert.rejects(m.withSaveLock(() => drive(m)), /锁请求失败/);
   assert.equal(data.size, 0);
+  const original = JSON.stringify({ coins: 7 });
+  data.set(KEY, original);
+  assert.equal(m.sessionProgress().coins, 7);
+  await m.withSaveLock(() => m.saveLevel(1, 2, 20));
+  assert.equal(JSON.parse(m.exportProgress()).coins, 47);
+  assert.equal(data.get(KEY), original);
+  assert.equal(m.saveStatus(), "unavailable");
+  assert.throws(() => m.importProgress(m.exportProgress()), /无法安全写入/);
 });
 
 // Node 24.5 起提供原生 Web Locks，两个独立模块实例模拟共享存储的标签页。
