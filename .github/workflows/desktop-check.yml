@@ -1,0 +1,53 @@
+name: Metro Rush desktop check
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [codex/metro-rush-steam]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CHROMIUM_PATH: /usr/bin/google-chrome
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: npm run check
+      - run: npm ci --ignore-scripts
+        working-directory: desktop
+      - run: npm run pack && npm run verify
+        working-directory: desktop
+      - run: npm run pack:linux && npm run verify -- linux
+        working-directory: desktop
+      - run: tar -C desktop/dist -czf MetroRush-linux-x64.tar.gz MetroRush-linux-x64
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: MetroRush-Windows-x64
+          path: desktop/dist/MetroRush-win32-x64/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: MetroRush-Linux-x64
+          path: MetroRush-linux-x64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
