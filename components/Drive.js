@@ -383,16 +383,28 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   }, [auto]);
 
   const activePad = useRef(null);
+  const menuHeld = useRef(new Set());
   function pollPad() {
     const pads = devices();
+    if (menuHeld.current.size) {
+      for (const index of menuHeld.current) {
+        if (!pads[index] || pads[index].connected === false) menuHeld.current.delete(index);
+      }
+    }
     let state = null;
     for (const device of pads) {
       if (!device || (activePad.current !== null && device.index !== activePad.current)) continue;
       state = gamepadInput(device);
-      // 菜单中尚未松开的确认键不能抢占驾驶手柄。
-      if (state && activePad.current === null && state.confirm && g.current.phase === "ready") {
-        state = null;
-        continue;
+      // 本手柄的菜单组合键完全松开后再接管，不阻塞其他手柄。
+      if (state && activePad.current === null && g.current.phase === "ready") {
+        if (state.confirm) menuHeld.current.add(device.index);
+        if (menuHeld.current.has(device.index)) {
+          if (!state.confirm && !state.acc && !state.brk) menuHeld.current.delete(device.index);
+          else {
+            state = null;
+            continue;
+          }
+        }
       }
       if (state && Object.values(state).some(Boolean)) {
         if (activePad.current === null) activePad.current = device.index;
@@ -788,14 +800,14 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
           </div>
           <div className="cab-breakdown">
             <strong>上车 +{card.board}　下车 −{card.alight}　车上 {card.before} → {card.onboard} 人</strong>
-            <div>停车 +{card.precision}　准点 +{card.bonus}　超速 −{card.penalty}　{practice ? "特训不计金币" : "金币 +" + card.coins}</div>
+            <div>停车 +{card.precision}　准点 +{card.bonus}　超速 −{card.penalty}　{practice ? "特训不计金币" : "预计共 " + card.coins + " 金币"}</div>
             <div className="cab-extras">
-              {card.start === "perfect" && <span>完美起步{!practice && " +" + START_COINS + " 金币"}</span>}
+              {card.start === "perfect" && <span>完美起步{!practice && " · 含 " + START_COINS + " 金币"}</span>}
               {card.start === "jump" && <span>红灯抢跑</span>}
               {card.mult > 1 && <span>连击 {card.combo} · 上车 ×{card.mult}</span>}
               {card.lateBonus && <span>等到乘客 +{LATE_BONUS}</span>}
               {card.event && <span>{card.event === "ok" ? "事件完成 +" + EVENT_BONUS : "事件失败 −" + EVENT_PENALTY}</span>}
-              {card.vip && <span>{card.vipOk ? VIPS[card.vip].thanks + " 感谢卡 +1 · 金币 +" + VIP_COINS : "心愿未达成 · " + VIPS[card.vip].need}</span>}
+              {card.vip && <span>{card.vipOk ? VIPS[card.vip].thanks + " 感谢卡 +1 · 含 " + VIP_COINS + " 金币" : "心愿未达成 · " + VIPS[card.vip].need}</span>}
             </div>
           </div>
           <div className="cab-score"><small>驾驶分</small><b>{card.total}</b></div>

@@ -118,6 +118,28 @@ async function run() {
     await page.reload(); await expectPage('[aria-label="打开声音"]');
     await page.waitForFunction(() => document.querySelector(".depart")?.innerText.includes("第 2 关"), null, {polling:50});
     assert.match(await read(".depart"),/第 2 关/);
+    // Lock access can be revoked after startup. Never replay a failed mutation.
+    await page.evaluate(() => {
+      const key = "metro-rush-progress-v1";
+      const p = JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify({...p,coins: 500}));
+    });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector(".depart")?.innerText.includes("第 2 关"), null, {polling:50});
+    await page.getByText("列车车库",{exact:true}).evaluate(el=>el.click());
+    await expectPage(".skin-btn.buy:enabled");
+    const beforePurchase = await save();
+    await page.evaluate(() => Object.defineProperty(navigator, "locks", {
+      configurable:true, value:{ request: async () => { throw Error("Denied"); } }
+    }) && true);
+    await click(".skin-btn.buy");
+    await expectPage(".save-error");
+    assert.match(await read(".save-error"),/无法更新进度/);
+    assert.equal(await save(),beforePurchase);
+    await page.evaluate(() => delete navigator.locks);
+    await click(".skin-btn.buy");
+    await page.waitForFunction(() => !document.querySelector(".save-error"), null, {polling:50});
+    assert.equal(JSON.parse(await save()).coins,200);
     assert.deepEqual(errors,[]);
     console.log("OK: career, precision, pause, audio, poster, practice, retry, export, import, preferences");
   } finally {await browser.close();}

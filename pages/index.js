@@ -230,6 +230,18 @@ export default function Home() {
 
   const saving = useRef(false);
   const [saveError, setSaveError] = useState("");
+  useEffect(() => { setSaveError(""); }, [screen]);
+  async function updateFromMenu(action) {
+    try {
+      await withSaveLock(() => {
+        if (nav.current.screen !== screen) return;
+        setSaveError("");
+        action();
+      });
+    } catch {
+      if (nav.current.screen === screen) setSaveError("无法更新进度，请检查本机存储后重试。");
+    }
+  }
   async function finish(results) {
     if (saving.current) return;
     saving.current = true;
@@ -647,7 +659,7 @@ export default function Home() {
                   🚇 {pos ? "接着上次开：" : "从起点站出发："}从 <b>{line.stations[leg.startIndex]}</b> 出发，开往 <b>{end}</b> 方向，
                   {leg.stops < stops ? `离终点站只剩 ${leg.stops} 站` : `开 ${leg.stops} 站`}
                   {leg.turned && <span>上次已经开到终点站，这次掉头往回开。</span>}
-                  {pos && <button className="reset-pos" onClick={() => withSaveLock(() => setProgress(clearLinePos(line.id)))}>从头开始</button>}
+                  {pos && <button className="reset-pos" onClick={() => updateFromMenu(() => setProgress(clearLinePos(line.id)))}>从头开始</button>}
                 </div>
               );
             })()}
@@ -698,7 +710,7 @@ export default function Home() {
         </div>
       )}
 
-      {screen === "play" && saveError && <div className="save-error" role="alert">{saveError}</div>}
+      {saveError && <div className="save-error" role="alert">{saveError}</div>}
       {screen === "home" && progress && saveStatus() === "unavailable" &&
         <div className="save-error" role="alert">无法保证本机保存。离开前请从设置导出进度。</div>}
       {screen === "play" && (
@@ -1046,10 +1058,10 @@ export default function Home() {
                     <b>{got || isNext ? sk.name : "？？？"}</b>
                     <span className="skin-desc">{got || isNext ? sk.desc : `再进化 ${i - progress.evo} 次就能见到它`}</span>
                     {using ? <button className="skin-btn using" disabled>✔ 正在开</button>
-                      : got ? <button className="skin-btn" onClick={() => withSaveLock(() => setProgress(equipSkin(sk.id)))}>开这辆</button>
+                      : got ? <button className="skin-btn" onClick={() => updateFromMenu(() => setProgress(equipSkin(sk.id)))}>开这辆</button>
                       : isNext ? (
                         <button className="skin-btn buy" disabled={progress.coins < sk.price}
-                          onClick={() => withSaveLock(() => {
+                          onClick={() => updateFromMenu(() => {
                             if (loadProgress().evo !== i - 1) return;
                             const r = evolve();
                             if (r.ok) {

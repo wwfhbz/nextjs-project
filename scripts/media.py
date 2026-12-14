@@ -29,8 +29,27 @@ if video:
     report.update(frames=len(times), seconds=times[-1]-times[0],
                   gaps=[b for a,b in zip(times,times[1:]) if b-a>0.1])
 if audio:
+    # Silence detection only sees decoded samples. A recorder may omit packets
+    # entirely between cues. Keep these gaps separate for manual review.
+    packets = probe("-select_streams", "a:0", "-show_entries", "packet=pts_time,duration_time")["packets"]
+    report["audio_gaps"] = []
+    last_end = None
+    unknown = 0
+    for packet in packets:
+        if not {"pts_time", "duration_time"} <= packet.keys():
+            unknown += 1
+            last_end = None
+            continue
+        start = float(packet["pts_time"])
+        if last_end is not None and start - last_end > 0.1:
+            report["audio_gaps"].append({"start": round(last_end, 4), "end": start})
+        last_end = start + float(packet["duration_time"])
+    report["audio_packets"] = len(packets)
+    report["audio_timing_unknown"] = unknown
+    if not packets:
+        raise SystemExit("Audio track has no packets")
     log = run("ffmpeg", "-hide_banner", "-nostdin", "-protocol_whitelist", "file", "-i", path,
-              "-vn", "-af", "silencedetect=n=-50dB:d=1,volumedetect", "-f", "null", "-").stderr
+              "-map", "0:a:0", "-vn", "-af", "silencedetect=n=-50dB:d=1,volumedetect", "-f", "null", "-").stderr
     report["audio"] = re.findall(r"(?:mean_volume|max_volume|silence_start|silence_end): [^\n]+", log)
 if args.storyboard:
     if not video:

@@ -157,6 +157,12 @@ if (require.main === module) test("驾驶台多尺寸、暂停、手柄、事件
   await press(0);
   assert.equal(await page.evaluate(() => window.result[0].kind), "precise");
   assert.equal(await page.evaluate(() => window.result[0].start), "perfect");
+  await page.evaluate(() => { pad(0,7); mount(); pad(7); advance(4); });
+  assert.doesNotMatch(await page.locator(".cab").innerText(), /红灯抢跑/);
+  await press();
+  await press(7);
+  await run(3);
+  assert.match(await page.locator(".cab-feedback").textContent(), /抢跑/);
   await page.evaluate(() => { pad(); mount(); });
   await page.locator(".cab-power").dispatchEvent("pointerdown", { pointerId: 12, button: 0 });
   await run(2);
