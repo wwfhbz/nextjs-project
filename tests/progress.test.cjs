@@ -304,3 +304,143 @@ test("初次导入主档写入失败，不能留下会被自动恢复的备份",
   assert.throws(() => m.importProgress(m.exportProgress()), { name: "QuotaExceededError" });
   assert.equal(data.size, 0);
 });
+
+test("没有 Object.hasOwn 也能读档、退款、恢复和严格导入", async (t) => {
+  const { m, data } = await setup(t, {
+    trips: 12, goodDoors: 4, coins: 7, skins: ["night", "constructor"], hasOwnProperty: false,
+  });
+  const original = Object.hasOwn;
+  try {
+    Object.hasOwn = undefined;
+    const p = m.loadProgress();
+    assert.equal(p.trips, 12);
+    assert.equal(p.goodDoors, 4);
+    assert.equal(p.coins, 307);
+    data.delete(KEY);
+    assert.deepEqual(m.loadProgress(), p);
+    assert.equal(m.saveStatus(), "recovered");
+    assert.deepEqual(m.importProgress(m.exportProgress()), p);
+    assert.throws(() => m.importProgress(JSON.stringify({ ...p, constructor: 1 })));
+    assert.deepEqual(m.loadProgress(), p);
+  } finally {
+    Object.hasOwn = original;
+  }
+});
+
+test("极大计数与金币达到安全上限后继续结算，主档、备份与导出仍有效", async (t) => {
+  const { m, data } = await setup(t);
+  const max = Number.MAX_SAFE_INTEGER;
+  const p = m.loadProgress();
+  const counters = ["trips", "precise", "perfect", "transfers", "ontime",
+    "lateWaits", "perfectStarts", "eventsOk", "escorts"];
+  for (const key of counters) p[key] = max;
+  p.vipCards.student = max;
+  p.coins = max - 1;
+  m.importProgress(JSON.stringify(p));
+  drive(m);
+  drive(m);
+  const escort = m.saveEscort("s1", 3, 20);
+  assert.equal(escort.coins, 0);
+  const saved = (await reload()).loadProgress();
+  for (const key of counters) assert.equal(saved[key], max, key);
+  assert.equal(saved.coins, max);
+  assert.equal(saved.vipCards.student, max);
+  assert.equal(saved.escort.s1, 3);
+  assert.equal(saved.daily["2026-12-01"].score, 120);
+  assert.equal(m.saveStatus(), "ok");
+  for (const key of [KEY, BACKUP]) assert.deepEqual(JSON.parse(data.get(key)), saved);
+  assert.deepEqual(m.importProgress(m.exportProgress()), saved);
+});
+
+test("涂装退款、闯关和两类护送均封顶，奖励只返回实际到账金额", async (t) => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const { m } = await setup(t, { coins: max - 5, skins: ["night"] });
+  const base = m.loadProgress();
+  assert.equal(base.coins, max);
+  for (const reward of [
+    () => m.saveLevel(1, 3, 20),
+    () => m.saveEscort("s1", 3, 20),
+    () => m.saveEscort(null, 3, 20),
+  ]) {
+    m.importProgress(JSON.stringify({ ...base, coins: max - 5 }));
+    const result = reward();
+    assert.equal(result.coins, 5);
+    assert.equal(result.p.coins, max);
+    assert.equal(m.loadProgress().coins, max);
+    assert.equal(m.evolve().ok, true);
+    assert.equal(m.loadProgress().coins, max - 1000);
+  }
+});
+
+function mockNavigator(t, value) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete globalThis.navigator;
+  });
+}
+
+test("无 Web Locks 时同步返回结果或抛错，回调只执行一次", async (t) => {
+  const { m } = await setup(t);
+  mockNavigator(t, {});
+  for (const value of [undefined, {}, { locks: {} }, { get locks() { throw new Error("受限"); } }]) {
+    Object.defineProperty(globalThis, "navigator", { value });
+    let calls = 0;
+    assert.equal(m.withSaveLock(() => ++calls), 1);
+    assert.throws(() => m.withSaveLock(() => { calls++; throw new Error("结算失败"); }), /结算失败/);
+    assert.equal(calls, 2);
+  }
+});
+
+test("锁请求被拒绝时不绕过锁执行结算", async (t) => {
+  const { m, data } = await setup(t);
+  mockNavigator(t, { locks: { request: () => Promise.reject(new Error("锁请求失败")) } });
+  await assert.rejects(m.withSaveLock(() => drive(m)), /锁请求失败/);
+  assert.equal(data.size, 0);
+});
+
+// Node 24.5 起提供原生 Web Locks，两个独立模块实例模拟共享存储的标签页。
+const nativeLocks = { skip: !globalThis.navigator?.locks, timeout: 3000 };
+
+test("不同标签的导入和结算等待同一把 Web Lock，按顺序读取最新进度", nativeLocks, async (t) => {
+  const { m, data } = await setup(t);
+  const other = await reload();
+  const text = JSON.stringify({ ...m.loadProgress(), coins: 100 });
+  const ready = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  const holder = navigator.locks.request(KEY, () => {
+    ready.resolve();
+    return gate.promise;
+  });
+  await ready.promise;
+  const order = [];
+  let imported, level, escort;
+  try {
+    imported = m.withSaveLock(() => { order.push("import"); return m.importProgress(text); });
+    level = other.withSaveLock(() => { order.push("level"); return other.saveLevel(1, 2, 20); });
+    escort = m.withSaveLock(() => { order.push("escort"); return m.saveEscort("s1", 3, 20); });
+    assert.deepEqual(order, []);
+    assert.equal(data.size, 0);
+  } finally {
+    gate.resolve();
+    await holder;
+  }
+  assert.equal((await imported).coins, 100);
+  assert.equal((await level).p.coins, 140);
+  assert.equal((await escort).p.coins, 200);
+  assert.deepEqual(order, ["import", "level", "escort"]);
+  assert.equal(other.loadProgress().coins, 200);
+  assert.equal(data.get(KEY), data.get(BACKUP));
+});
+
+test("锁内异常只传播一次，释放锁后下一笔结算可继续", nativeLocks, async (t) => {
+  const { m } = await setup(t);
+  let calls = 0;
+  await assert.rejects(m.withSaveLock(() => {
+    calls++;
+    throw new Error("结算失败");
+  }), /结算失败/);
+  assert.equal(calls, 1);
+  assert.equal((await m.withSaveLock(() => m.saveLevel(1, 2, 20))).coins, 40);
+});
