@@ -1,15 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const code = readFileSync(require.resolve("../lib/sound.js"), "utf8");
 let version = 0;
-const load = () => import("data:text/javascript;base64," + Buffer.from(code).toString("base64") + "#" + version++);
+const load = () => import("../lib/sound.js?test=" + version++);
 
 function setup(t) {
   const sources = [], spoken = [], listeners = [], buffers = [];
   const param = () => ({
+    changes: [],
+    cancelScheduledValues(time) { this.changes = this.changes.filter(c => c.time < time); },
     setTargetAtTime(value, time, tau) {
       assert.ok(Number.isFinite(value) && tau > 0);
+      this.changes.push({value,time});
       this.target = value;
     },
     setValueAtTime(value) { this.value = value; },
@@ -64,6 +65,108 @@ function setup(t) {
   t.after(() => { delete global.window; delete global.document; });
   return { sources, spoken, listeners, buffers };
 }
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+function simulateFiles(t) {
+  const env = setup(t);
+  const saved = global.fetch;
+  const requests = [];
+  global.fetch = async path => {
+    requests.push(path);
+    return { ok:true, arrayBuffer:async () => new ArrayBuffer(32) };
+  };
+  t.after(() => {global.fetch = saved;});
+  return {...env, requests};
+}
+
+test("交替切歌只解码一次，暂停清理淡出曲目，迟到的请求不能恢复音乐", async t => {
+  const {sources,requests} = simulateFiles(t);
+  const m = await load();
+  const context = m.sfx.unlock();
+  const pending = [];
+  context.decodeAudioData = () => new Promise(resolve=>pending.push(resolve));
+  for(let i=0;i<10;i++) m.setMusicScene(i%2 ? "drive" : "menu");
+  await flush();
+  assert.equal(requests.length,2);
+  assert.equal(pending.length,2);
+  pending[1]({duration:69});
+  await flush();
+  pending[0]({duration:60});
+  await flush();
+  assert.equal(sources.length,1);
+  assert.ok(sources[0].loopEnd>68);
+  m.setMusicScene("menu");
+  await flush();
+  pending[2]({duration:60});
+  await flush();
+  assert.equal(sources.length,2);
+  const fading = sources[0].output;
+  m.setMuted(true);
+  assert.equal(fading.output,null);
+  assert.ok(sources[1].stopTime <= context.currentTime + .08);
+  m.setMuted(false);
+  m.setMusicScene("drive");
+  await flush();
+  m.setTrainAudio(0,true);
+  pending[3]({duration:69});
+  await flush();
+  assert.equal(sources.length,2);
+});
+
+test("解码挂起时可手动重试，旧解码迟到不会重复播放", async t => {
+  const { sources } = simulateFiles(t);
+  const m = await load();
+  const ctx = m.sfx.unlock();
+  const errors = [];
+  const unwatch = m.watchMusicError(track => errors.push(track));
+  t.after(unwatch);
+  let complete;
+  ctx.decodeAudioData = () => new Promise(resolve => { complete = resolve; });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  m.setMusicScene("menu");
+  await flush();
+  t.mock.timers.tick(10001);
+  await flush();
+  assert.equal(errors.at(-1),"menu");
+  ctx.decodeAudioData = async () => ({duration:60});
+  m.setMusicScene("menu",true);
+  await flush();
+  complete({duration:60});
+  await flush();
+  assert.equal(errors.at(-1),null);
+  assert.equal(sources.length,1);
+});
+
+test("未取得播放权限时不下载音乐，下一次手势可重新申请，长语音和后台可恢复", async t => {
+  const {sources,spoken,requests,listeners} = simulateFiles(t);
+  const m = await load();
+  const context = m.sfx.unlock();
+  context.state = "suspended";
+  context.resume = () => new Promise(()=>{});
+  context.decodeAudioData = async () => ({duration:60});
+  m.setMusicScene("menu");
+  m.sfx.unlock();
+  await flush();
+  assert.equal(requests.length,0);
+  context.resume = async () => {context.state = "running";};
+  m.sfx.unlock();
+  await flush();
+  assert.equal(requests.length,1);
+  const bus = sources[0].output.output.gain;
+  m.say("长播报".repeat(55));
+  spoken[0].onstart();
+  assert.ok(bus.changes.at(-1).time > context.currentTime + 40);
+  m.setVolumes({voice:0});
+  assert.deepEqual(bus.changes.at(-1),{value:1,time:context.currentTime});
+  document.hidden = true;
+  listeners[0]();
+  assert.ok(sources[0].stopTime);
+  document.hidden = false;
+  listeners[0]();
+  await flush();
+  assert.equal(sources.length,2);
+  assert.equal(requests.length,1);
+});
 
 test("SSR、无语音引擎和受限 WebView 可继续游戏", async t => {
   const m = await load();

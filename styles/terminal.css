@@ -143,6 +143,12 @@
 .debrief .row { justify-content: center; }
 .pref-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
 .pref-row button[aria-pressed=true] { background: #0a625c; color: white; }
+.track-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.track-picker button { display: flex; align-items: center; justify-content: center; gap: 10px; color: #225469; border-radius: 14px; border: 2px solid #b9d7df; background: #eff9fb; padding: 10px 4px; text-align: left; font-size: clamp(15px, 4vw, 19px); font-weight: bold; }
+.track-picker button[aria-pressed=true] { background: #085567; color: white; border-color: #085567; }
+.track-picker button > span:first-child { font-size: 1.28em; }
+.track-picker button[aria-pressed=true] > span:first-child { color: #ffd064; }
+.track-picker small { display: block; font-size: 0.7em; margin-bottom: 3px; font-weight: 500; }
 .slider { display: grid; gap: 8px; grid-template-columns: 7em minmax(0,1fr) 3em; align-items: center; margin: 14px 0; }
 .slider input { width: 100%; accent-color: #00796c; height: 30px; }
 .slider b { text-align: right; }

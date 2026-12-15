@@ -40,6 +40,12 @@ jobs:
         run: |
           yarn build
           test -f out/index.html
+          test -s .next/BUILD_ID
+          grep -F -- "$(cat .next/BUILD_ID)" out/index.html >/dev/null
+          for track in music/sunset.mp3 music/across-town.mp3; do
+            test -s "out/$track"
+            cmp "public/$track" "out/$track"
+          done
 
       - name: 检查服务器设置
         id: cfg
@@ -97,15 +103,23 @@ jobs:
       - name: 检查线上网站
         if: steps.cfg.outputs.ready == 'true'
         run: |
+          # 旧版也含游戏名称。核对本次构建编号及两首曲子的完整内容。
+          build=$(cat .next/BUILD_ID)
+          check_site() {
+            curl -fsS --max-time 10 "$SITE_URL/" | grep -F -- "$build" >/dev/null || return 1
+            for track in music/sunset.mp3 music/across-town.mp3; do
+              curl -fsS --max-time 20 "$SITE_URL/$track" | cmp -s - "out/$track" || return 1
+            done
+          }
           for i in 1 2 3 4 5; do
-            if curl -fsS --max-time 10 "$SITE_URL/" | grep -q "地铁冲冲冲"; then
-              echo "首页正常：$SITE_URL"
+            if check_site; then
+              echo "已核对首页构建编号 $build 及两首背景音乐"
               curl -fsS --max-time 10 "$SITE_URL/api/health" && echo || echo "::warning::排行榜接口 $SITE_URL/api/health 检查不通过（游戏照样能玩）"
               exit 0
             fi
             sleep 5
           done
-          echo "::error::部署后打不开 $SITE_URL，请登录服务器检查 Nginx"
+          echo "::error::首页版本或配乐文件未通过检查，请核对上传结果及缓存"
           exit 1
 
       - name: 清理

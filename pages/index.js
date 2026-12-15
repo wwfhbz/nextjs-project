@@ -7,7 +7,7 @@ import { sessionProgress, saveStatus } from "../lib/progress";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
 import { LINES, LEVELS, buildTrip } from "../lib/lines";
-import { canSpeak, say, setMuted, setVolumes, sfx } from "../lib/sound";
+import { canSpeak, say, setMuted, setVolumes, setMusicScene, sfx } from "../lib/sound";
 import { withSaveLock, ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
 import { SKINS, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
@@ -125,6 +125,19 @@ export default function Home() {
     return () => { current = false; };
   }, [today]);
   useEffect(() => { setMuted(mute); setVolumes(prefs); }, [prefs]);
+  useEffect(() => {
+    if (screen !== "settings") setMusicScene(screen === "play" ? "drive" : "menu");
+  }, [screen]);
+  useEffect(() => {
+    // Mobile browsers require a gesture to start or resume the shared audio context.
+    const unlock = event => { if (!event.repeat) sfx.unlock(); };
+    const events = ["click", "keydown", "pointerup"];
+    for (const event of events) window.addEventListener(event, unlock, true);
+    return () => {
+      for (const event of events) window.removeEventListener(event, unlock, true);
+      setMusicScene(null);
+    };
+  }, []);
 
   // ---- 返回上一页 ----
   // 每一页的“上一页”。手机的返回手势/返回键、页面左上角的“← 返回”都走这里，

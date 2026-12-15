@@ -38,5 +38,6 @@ try {
   ]);
   env.METRO_URL="http://127.0.0.1:"+port;
   stage(process.execPath,["tests/play.cjs"]);
+  stage(process.execPath,["tests/music.cjs"]);
 } finally { server.kill(); }
 console.log("All checks passed.");

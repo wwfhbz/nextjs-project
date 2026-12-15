@@ -119,6 +119,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     releaseAll();
     if (value) setTrainAudio(0, true);
     else {
+      setTrainAudio(0, false);
       unfocused.current = false;
       resumed.current = true;
     }

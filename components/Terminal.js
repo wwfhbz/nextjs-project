@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { exportProgress, importProgress, saveStatus, withSaveLock } from "../lib/progress";
-import { sfx } from "../lib/sound";
+import { setMusicScene, sfx, watchMusicError } from "../lib/sound";
+import { tracks } from "../lib/music";
 
 const icons = {
   train: "M8 18l-3 4m11-4 3 4M5 14V6q0-4 7-4t7 4v8q0 4-4 4H9q-4 0-4-4ZM5 11h14M5 6h14m-11 8h1m6 0h1",
@@ -68,7 +69,7 @@ export function Terminal({ go, play, target, progress, stars, rank, daily, openD
   );
 }
 
-export const initialSettings = { effects: 0.75, train: 0.65, voice: 0.9, mute: false, calm: false };
+export const initialSettings = { music: 0.55, effects: 0.75, train: 0.65, voice: 0.9, mute: false, calm: false };
 const KEY = "metro-rush-settings-v1";
 export function useSettings() {
   const [prefs, setPrefs] = useState(initialSettings);
@@ -76,6 +77,7 @@ export function useSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY));
       const next = { ...initialSettings };
+      if (saved?.effects === 0 && saved.train === 0 && saved.voice === 0) next.music = 0;
       for (const [k,v] of Object.entries(next)) {
         const n = saved?.[k];
         if (typeof n === typeof v && (typeof n !== "number" || (n >= 0 && n <= 1))) next[k] = n;
@@ -92,6 +94,12 @@ export function useSettings() {
 }
 
 export function Settings({ prefs, change, restored }) {
+  const [preview, setPreview] = useState("menu");
+  const [unavailable, setUnavailable] = useState(null);
+  useEffect(() => {
+    setMusicScene("menu");
+    return watchMusicError(setUnavailable);
+  }, []);
   const input = useRef();
   const selection = useRef(0);
   const [notice, setNotice] = useState("");
@@ -134,10 +142,19 @@ export function Settings({ prefs, change, restored }) {
     <h1 className="logo small">游戏设置</h1>
     <section className="panel">
       <h3>声音</h3>
-      {Object.entries({effects:"界面与提示音",train:"列车与轨道",voice:"语音播报"}).map(([key,name]) =>
-        <label className="slider" key={key}>{name}<input type="range" min="0" max="100"
+      <div className="track-picker" role="group" aria-label="原声试听">
+        {Object.entries(tracks).map(([key, track]) =>
+          <button key={key} aria-pressed={key === preview} onClick={() => { setPreview(key); setMusicScene(key, true); }}>
+            <span aria-hidden="true">♫</span>
+            <span><small>{key === "menu" ? "菜单主题" : "行车主题"}</small>{track.title}</span>
+          </button>)}
+      </div>
+      {unavailable && <p role="status">《{tracks[unavailable].title}》暂时无法播放，点选曲目可重试。</p>}
+      <p className="note">{prefs.mute ? "总静音已开启，关闭静音即可试听。" : prefs.music === 0 ? "调高背景音乐音量即可试听。" : "选择曲目试听。游戏中会自动切换，报站时音乐自动减弱。"}</p>
+      {Object.entries({music:"背景音乐",effects:"界面与提示音",train:"列车与轨道",voice:"语音播报"}).map(([key,name]) =>
+        <label className="slider" key={key}>{name}<input type="range" aria-label={name} min="0" max="100"
           value={Math.round(prefs[key]*100)} onChange={e => change({[key]:Number(e.target.value)/100})}
-          onPointerUp={() => sfx.select()}/><b>{Math.round(prefs[key]*100)}%</b></label>)}
+          onPointerUp={() => key !== "music" && sfx.select()}/><b>{Math.round(prefs[key]*100)}%</b></label>)}
       <div className="pref-row">
         <button aria-pressed={prefs.mute} onClick={() => change({mute:!prefs.mute})}>静音　{prefs.mute ? "开" : "关"}</button>
         <button aria-pressed={prefs.calm} onClick={() => change({calm:!prefs.calm})}>减少界面动态　{prefs.calm ? "开" : "关"}</button>
