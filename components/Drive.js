@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LEVELS, transfersAt } from "../lib/lines";
-import { say, sfx, speak } from "../lib/sound";
+import { say, sfx, speak, setTrainAudio } from "../lib/sound";
 import { drawScene, STATION_AHEAD } from "./scene";
 import { stationArt } from "../lib/stationStories";
 import { VIPS, VIP_COINS } from "../lib/vips";
 import { START_PASSENGERS, RULES, stopOutcome, LATE_BONUS, EVENT_BONUS, EVENT_PENALTY } from "../lib/rules";
+import { BRK, controls, devices, forecast, gamepadInput, keyAction, padReader } from "../lib/driving";
 
 const ACC = 2.4; // 加速 m/s²
-const BRK = 3.2; // 刹车 m/s²
 const DRAG = 0.12; // 滑行时的阻力
 // 乘客规则在 lib/rules.js（和排行榜服务器共用）
 export { START_PASSENGERS, RULES };
@@ -17,11 +17,11 @@ export const PERFECT_START = 1.5;
 export const START_COINS = 5;
 const sigSeconds = (seg) => { let h = 7; for (const ch of seg.from + seg.to) h = (h * 31 + ch.charCodeAt(0)) % 9973; return 3 + (h % 3); };
 const EVENTS = {
-  intercom: { icon: "📢", btn: "广播安抚", zh: "3 号车厢有乘客按下了紧急呼叫！请司机马上广播安抚乘客。",
+  intercom: { btn: "广播安抚", zh: "3 号车厢有乘客按下了紧急呼叫！请司机马上广播安抚乘客。",
     say: "有乘客按了紧急呼叫！快按中间黄色的广播按钮！", ok: "广播好了，乘客安心了！", fail: "没来得及广播，乘客有点害怕……" },
-  horn: { icon: "🔔", btn: "鸣笛", zh: "前方轨道旁有施工人员！请司机鸣笛提醒他们注意。",
+  horn: { btn: "鸣笛", zh: "前方轨道旁有施工人员！请司机鸣笛提醒他们注意。",
     say: "前面有工人叔叔！快按中间黄色的鸣笛按钮！", ok: "鸣笛了，施工人员已经让开！", fail: "没有鸣笛，施工人员吓了一跳……" },
-  work: { icon: "🚧", zh: "前方施工区，临时限速 40 公里/小时，请减速慢行。",
+  work: { zh: "前方施工区，临时限速 40 公里/小时，请减速慢行。",
     say: "前面在施工，要慢慢开，速度不要超过四十！", ok: "施工区安全通过！", fail: "施工区超速了！" },
 };
 // 真实站间距动辄一两公里，区间中段自动 3 倍速快进（速度表照常显示真实车速），离站台 450 米恢复正常
@@ -88,13 +88,22 @@ function parTime(len, vm) {
 // 驾驶画面：负责一位小司机的一整趟行程
 // startPax / startCombo：接着上一段的乘客和连击
 // escort（换乘挑战）：{ auto: 自动驾驶这一站, nextLabel: 结算按钮上的字, badge: 乘客和目的地 }
-export default function Drive({ line, trip, player, onFinish, onQuit, backPing = 0, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null }) {
+export default function Drive({ line, trip, player, onFinish, onQuit, backPing = 0, muted, onMute, skin, startPax = START_PASSENGERS, startCombo = 0, escort = null, practice = false }) {
   const auto = !!(escort && escort.auto);
   const lv = LEVELS[line.level];
   const vm = lv.vmax / 3.6;
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
-  const input = useRef({ acc: false, brk: false });
+  const input = useRef(null);
+  if (!input.current) input.current = controls();
+  const pad = useRef(null);
+  if (!pad.current) pad.current = padReader();
+  const [usingPad, setUsingPad] = useState(false);
+  const pauseButtons = useRef([]);
+  const [choice, setChoice] = useState(0);
+  const lastPing = useRef(backPing);
+  const resumed = useRef(false);
+  const armed = useRef(null);
   const g = useRef(null);
   const results = useRef([]);
   const [segIdx, setSegIdx] = useState(0);
@@ -103,10 +112,27 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   // 退出确认：点“返回”或手机返回手势时先暂停、问一下，不会一碰就退出
   const [askQuit, setAskQuit] = useState(false);
   const paused = useRef(false);
-  paused.current = askQuit;
-  const openQuit = () => { input.current.acc = false; input.current.brk = false; setAskQuit(true); };
-  useEffect(() => { if (backPing) setAskQuit((v) => !v); }, [backPing]);
-  const [hud, setHud] = useState({ kmh: 0, dist: 0, hint: "go", tip: "", limit: null, over: false, off: null });
+  const unfocused = useRef(false);
+  function pause(value) {
+    if (value === paused.current || (!value && document.hidden)) return;
+    paused.current = value;
+    releaseAll();
+    if (value) setTrainAudio(0, true);
+    else {
+      unfocused.current = false;
+      resumed.current = true;
+    }
+    setChoice(0);
+    setAskQuit(value);
+  }
+  useEffect(() => {
+    if (lastPing.current !== backPing) pause(!paused.current);
+    lastPing.current = backPing;
+  }, [backPing]);
+  useIsoLayoutEffect(() => {
+    if (askQuit) pauseButtons.current[choice]?.focus({ preventScroll: true });
+  }, [askQuit, choice]);
+  const [hud, setHud] = useState({ kmh: 0, dist: 0 });
   const [banner, setBanner] = useState({ zh: "", en: null });
   const [doorMsg, setDoorMsg] = useState("");
   const [canClose, setCanClose] = useState(false);
@@ -125,8 +151,9 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   }
   // 松开所有按键：换按钮、停站、换区间、切到后台时调用，防止“刹车卡住”
   function releaseAll() {
-    input.current.acc = false;
-    input.current.brk = false;
+    input.current.clear();
+    pad.current.reset();
+    armed.current = null;
   }
   // 语音提示：同一区间里每种提示只说一次
   function voice(key, text, opts) {
@@ -140,12 +167,13 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   useIsoLayoutEffect(() => {
     g.current = {
       phase: "ready", x: 0, v: 0, t: 0, dwell: 0, over: 0, door: 0,
-      warnAt: 0, hudAt: 0, tip: "", load: onboard, boarded: false, called: false, ff: false, boardAnim: 0,
+      warnAt: 0, hudAt: 0, load: onboard, boarded: false, called: false, ff: false, boardAnim: 0,
       pending: null, late: null, lateWill: false,
-      ev: null, evStarted: false, evResult: null, work: null, alert: null, said: new Set(), readyAt: performance.now(), maxV: 0,
+      ev: null, evStarted: false, evResult: null, work: null, alert: null, said: new Set(), clock: 0, maxV: 0,
       // 出站信号：sigLeft 红灯还剩几秒（自动驾驶不等）；greenAt 变绿的时刻；jumped 红灯时按了加速；start 起步结果
-      sigLeft: auto ? 0 : sigSeconds(seg), greenAt: auto ? performance.now() : 0, jumped: false, start: auto ? null : "ok",
+      sigLeft: auto ? 0 : sigSeconds(seg), greenAt: 0, jumped: false, start: auto ? null : "ok",
     };
+    setHud({ kmh: 0, dist: seg.len, sig: Math.ceil(g.current.sigLeft) });
     setEvt(null);
     setPhase("ready");
     setCard(null);
@@ -170,7 +198,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   // 绿灯：提示出发，再播报下一站
   function green() {
     const s = g.current;
-    s.greenAt = performance.now();
+    s.greenAt = s.clock;
     sfx.go();
     say(s.jumped ? "绿灯了，现在可以走啦！" : "绿灯！按住加速，出发！", { interrupt: true });
     announce(departCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), segIdx % 2 === 1), { queue: true });
@@ -226,20 +254,20 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   // 区间小事件：按按钮处理
   function handleEvent() {
     const s = g.current;
-    if (!s.ev || s.evResult) return;
+    if (paused.current || !s.ev || s.evResult) return;
     s.evResult = "ok";
     s.ev = null;
     setEvt(null);
     sfx.good();
     if (seg.event.type === "horn") sfx.warn();
-    s.alert = { text: EVENTS[seg.event.type].ok, kind: "ok", until: performance.now() + 2500 };
+    s.alert = { text: EVENTS[seg.event.type].ok, kind: "ok", until: s.clock + 2500 };
     say(EVENTS[seg.event.type].ok, { interrupt: true });
   }
 
   // 第 3 步：关门——乘客上完再关；有人跑过来可以等一等
   function closeDoor() {
     const s = g.current;
-    if (s.phase !== "open" || s.boardAnim < 1) return;
+    if (paused.current || s.phase !== "open" || s.boardAnim < 1) return;
     if (s.late && !s.late.inside) {
       s.pending.lateBonus = false;
       setDoorMsg("哎呀，那位乘客没赶上……");
@@ -266,7 +294,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     const out = auto ? { alight: 0, board: 0, onboard: before, combo, mult: 1 } : stopOutcome(before, combo, p);
     // 特殊乘客：做到了送感谢卡和金币（不影响乘客人数，所以不影响排行榜）
     const vipOk = !!(p.vip && VIPS[p.vip].check({ ...p, bonus: p.bonus }));
-    const r = { ...p, before, ...out, vipOk, coins: out.board + (vipOk ? VIP_COINS : 0) + (p.start === "perfect" ? START_COINS : 0) };
+    const r = { ...p, before, ...out, vipOk, coins: practice ? 0 : out.board + (vipOk ? VIP_COINS : 0) + (p.start === "perfect" ? START_COINS : 0) };
     s.load = r.onboard;
     results.current.push(r);
     s.phase = "done";
@@ -274,7 +302,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     setCard(r);
     // 自动驾驶的站不出结算卡，直接交给换乘挑战
     if (auto) { onFinish(results.current); return; }
-    if (!p.missed) setTimeout(() => (p.stars === 3 ? sfx.perfect() : sfx.good()), 200);
+    if (!p.missed) s.rewardAt = s.clock + 200;
     // 读出这一站的结果
     const parts = [p.missed ? "冲过站啦" : p.title.replace(/！/g, ""), `上来${out.board}位乘客`];
     if (out.mult > 1) parts.push(`连击${out.combo}`);
@@ -285,44 +313,131 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   }
 
   function next() {
-    if (g.current.phase !== "done") return;
+    if (paused.current || g.current.phase !== "done") return;
     if (segIdx === trip.segs.length - 1) onFinish(results.current);
     else setSegIdx(segIdx + 1);
   }
   const act = useRef({});
-  act.current = { arrive, closeDoor, finalize, next, handleEvent, green };
+  function confirm() {
+    if (paused.current) {
+      if (choice === 1) onQuit();
+      else pause(false);
+    } else if (!auto) {
+      if (g.current.ev) handleEvent();
+      else if (g.current.phase === "open") closeDoor();
+      else next();
+    }
+  }
+  act.current = { arrive, closeDoor, finalize, handleEvent, green, confirm, onMute, pause };
 
-  // 键盘操作
+  // 所有输入均通过同一个暂停开关。按住的键在恢复后必须重新按下。
   useEffect(() => {
-    const set = (e, down) => {
-      const k = e.key;
-      const ph = g.current && g.current.phase;
-      if (down && k === "Escape") { e.preventDefault(); setAskQuit((v) => !v); return; }
-      if (paused.current) return;
-      // 回车：关门 / 发车
-      if (down && k === "Enter") { if (ph === "open") act.current.closeDoor(); else act.current.next(); }
-      else if (down && (k === "b" || k === "B" || k === "h" || k === "H")) act.current.handleEvent();
-      else if (k === "ArrowUp" || k === "ArrowRight" || k === "w" || k === "W") input.current.acc = down;
-      else if (k === "ArrowDown" || k === "ArrowLeft" || k === "s" || k === "S" || k === " ") input.current.brk = down;
-      else return;
+    function keyboard(e) {
+      const action = keyAction(e);
+      const id = "key:" + (e.code || e.key.toLowerCase());
+      if (e.type === "keyup") { input.current.set(id, null); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (paused.current && e.key === "Tab") {
+        e.preventDefault();
+        const items = pauseButtons.current;
+        const i = items.indexOf(document.activeElement);
+        items[(i + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
+        return;
+      }
+      if (paused.current && e.target.tagName === "SUMMARY" && (e.key === "Enter" || e.key === " ")) return;
+      if (!action) return;
       e.preventDefault();
+      if (e.repeat) return;
+      setUsingPad(false);
+      if (action === "pause") act.current.pause(!paused.current);
+      else if (action === "mute") act.current.onMute();
+      else if (action === "confirm") act.current.confirm();
+      else if (paused.current) {
+        if (e.key.startsWith("Arrow")) setChoice(["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : 0);
+      } else if (action === "event") act.current.handleEvent();
+      else if (!auto && ["ready", "run"].includes(g.current.phase)) {
+        sfx.unlock();
+        input.current.set(id, action);
+      }
+    }
+    const blur = () => {
+      unfocused.current = true;
+      act.current.pause(true);
     };
-    const kd = (e) => set(e, true);
-    const ku = (e) => set(e, false);
-    window.addEventListener("keydown", kd);
-    window.addEventListener("keyup", ku);
-    // 切到别的应用、锁屏、页面失焦时，松开所有按键
-    const relax = () => { input.current.acc = false; input.current.brk = false; };
-    const vis = () => { if (document.hidden) relax(); };
-    window.addEventListener("blur", relax);
-    document.addEventListener("visibilitychange", vis);
+    const focus = () => { unfocused.current = false; };
+    const visibility = () => { if (document.hidden) blur(); else if (document.hasFocus()) focus(); };
+    window.addEventListener("keydown", keyboard);
+    window.addEventListener("keyup", keyboard);
+    window.addEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    window.addEventListener("pagehide", blur);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
-      window.removeEventListener("keydown", kd);
-      window.removeEventListener("keyup", ku);
-      window.removeEventListener("blur", relax);
-      document.removeEventListener("visibilitychange", vis);
+      window.removeEventListener("keydown", keyboard);
+      window.removeEventListener("keyup", keyboard);
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("pagehide", blur);
+      document.removeEventListener("visibilitychange", visibility);
     };
-  }, []);
+  }, [auto]);
+
+  const activePad = useRef(null);
+  const menuHeld = useRef(new Set());
+  function pollPad() {
+    const pads = devices();
+    if (menuHeld.current.size) {
+      for (const index of menuHeld.current) {
+        if (!pads[index] || pads[index].connected === false) menuHeld.current.delete(index);
+      }
+    }
+    let state = null;
+    for (const device of pads) {
+      if (!device || (activePad.current !== null && device.index !== activePad.current)) continue;
+      state = gamepadInput(device);
+      // 本手柄的菜单组合键完全松开后再接管，不阻塞其他手柄。
+      if (state && activePad.current === null && g.current.phase === "ready") {
+        if (state.confirm) menuHeld.current.add(device.index);
+        if (menuHeld.current.has(device.index)) {
+          if (!state.confirm && !state.acc && !state.brk) menuHeld.current.delete(device.index);
+          else {
+            state = null;
+            continue;
+          }
+        }
+      }
+      if (state && Object.values(state).some(Boolean)) {
+        if (activePad.current === null) activePad.current = device.index;
+        break;
+      }
+    }
+    if (!state) {
+      if (activePad.current !== null) {
+        activePad.current = null;
+        setUsingPad(false);
+        act.current.pause(true);
+      }
+      pad.current.sample({});
+      return;
+    }
+    const p = pad.current.sample(state);
+    if (unfocused.current && paused.current) return;
+    if (Object.values(p).some(Boolean)) setUsingPad(true);
+    if (p.pause) { act.current.pause(!paused.current); return; }
+    if (p.mute) act.current.onMute();
+    if (paused.current) {
+      if (p.cancel) act.current.pause(false);
+      else if (p.confirm) act.current.confirm();
+      else if (p.prev || p.next) setChoice(p.next ? 1 : 0);
+      return;
+    }
+    if (auto) return;
+    if (p.confirm) act.current.confirm();
+    else if (p.event) act.current.handleEvent();
+    if (["ready", "run"].includes(g.current.phase)) {
+      input.current.set("pad", p.brk ? "brk" : p.acc ? "acc" : null);
+    }
+  }
 
   // 主循环：物理 + 画面
   useIsoLayoutEffect(() => {
@@ -340,7 +455,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     const resize = () => {
       if (!wrapRef.current) return; // 已经切到下一站（组件卸载）时，迟到的尺寸回调直接忽略
       const r = wrapRef.current.getBoundingClientRect();
-      const d = window.devicePixelRatio || 1;
+      // 高密度手机及 4K 屏限制物理像素数，保持 CSS 坐标和判定完全一致。
+      const d = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4e6 / Math.max(1, r.width * r.height)));
       const w = Math.round(r.width * d), h = Math.round(r.height * d);
       if (w === canvas.width && h === canvas.height && W) return;
       W = r.width; H = r.height;
@@ -358,12 +474,17 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
       const s = g.current;
       const frameDt = dt;
       if (auto) dt *= AUTO_TIME;
-      const inp = input.current;
+      const inp = input.current.read();
+      if (s.rewardAt && now >= s.rewardAt) {
+        s.rewardAt = null;
+        if (s.pending.stars === 3) sfx.perfect();
+        else sfx.good();
+      }
       // 自动驾驶：一直加速，到刚好能停准的距离就刹车
       if (auto && (s.phase === "ready" || s.phase === "run")) {
         const remain = seg.len - s.x, stopD = (s.v * s.v) / (2 * BRK);
         const brake = remain - stopD < 1.2;
-        inp.acc = now - s.readyAt > 400 && !brake;
+        inp.acc = now > 400 && !brake;
         inp.brk = brake && s.v > 0;
       }
       if (auto && s.phase === "open" && s.canClose) act.current.closeDoor();
@@ -377,22 +498,23 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
           s.jumped = true;
           s.start = "jump";
           sfx.warn();
-          s.alert = { text: "🚦 红灯不能走！等绿灯", kind: "bad", until: now + 2500 };
+          s.alert = { text: "红灯抢跑 · 本站无起步奖励", kind: "bad", until: now + 2500 };
           say("红灯不能走！松开加速，等绿灯亮了再出发！", { interrupt: true });
         }
       }
-      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc) {
+      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc && !inp.brk) {
         // 起步：绿灯后 1.5 秒内、没抢跑 = 完美起步
         if (!s.jumped && !auto && (now - s.greenAt) / 1000 <= PERFECT_START) {
           s.start = "perfect";
-          s.alert = { text: `⚡ 完美起步！🪙 +${START_COINS}`, kind: "ok", until: now + 2200 };
+          s.alert = { text: practice ? "完美起步" : `完美起步 · 金币 +${START_COINS}`, kind: "ok", until: now + 2200 };
           sfx.good();
         }
+        s.phase = "run";
+        setPhase("run");
       }
-      if (s.phase === "ready" && s.sigLeft <= 0 && inp.acc) { s.phase = "run"; setPhase("run"); }
       if (!auto && s.phase === "ready" && s.sigLeft <= 0 && now - s.greenAt > 7000) voice("nudge", "按住右边绿色的加速按钮，列车就出发啦！");
       // 第一站快到时，教一下怎么看对准条
-      if (!escort && s.phase === "run" && segIdx === 0 && seg.len - s.x < 60) voice("aim", "看上面的长条，让小圆点停在绿色里面，就是停准啦！");
+      if (lv.hint && !escort && s.phase === "run" && segIdx === 0 && seg.len - s.x < 60) voice("aim", "看仪表上的长条，白色车标停在绿色里面，就是停准啦！");
       if (s.phase === "run" || s.phase === "missed") {
         const realDt = dt;
         const lim0 = seg.limit;
@@ -484,13 +606,12 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
           else if (s.v === 0) {
             if (Math.abs(remain) <= lv.tol) {
               s.dwell += dt;
-              s.tip = "停稳啦！";
               if (s.dwell > 0.7) act.current.arrive(false);
             } else {
-              s.dwell = 0; s.tip = "还没到停车点，继续往前开！";
-              if (remain > 25) voice("short", "还没到站呢，再往前开一点！");
+              s.dwell = 0;
+              if (lv.hint && remain > 25) voice("short", "还没到站呢，再往前开一点！");
             }
-          } else { s.dwell = 0; s.tip = ""; }
+          } else s.dwell = 0;
         } else if (s.v === 0) act.current.arrive(true);
       }
       // 开关门动画、乘客上车、最后一刻跑来的乘客
@@ -515,7 +636,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
         if (s.boardAnim >= 1 && !s.canClose) {
           s.canClose = true;
           setCanClose(true);
-          if (!s.lateWill && !auto) say("乘客上完啦，按橙色的关门按钮。");
+          if (!s.lateWill && !auto) say("乘客上完啦，按关门按钮。");
         }
       } else if (s.phase === "closing") {
         s.door = Math.max(0, s.door - dt * 1.4);
@@ -523,46 +644,50 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
         if (s.door === 0) act.current.finalize();
       }
 
-      if (now > s.hudAt) {
-        s.hudAt = now + 70;
-        const toStation = seg.len - s.x;
-        const remain = toStation;
-        const stopD = (s.v * s.v) / (2 * BRK);
-        let hint = "go";
-        if (remain < stopD + s.v * 0.5 + 3) hint = "brake";
-        else if (remain < stopD * 1.5 + 45) hint = "slow";
+      const mode = s.phase === "missed" || inp.brk ? "制动" : inp.acc && s.phase === "run" ? "牵引" : s.v ? "惰行" : "静止";
+      if (now >= s.hudAt || s.mode !== mode || s.lastPhase !== s.phase || s.lastSig !== Math.ceil(s.sigLeft)) {
+        s.lastSig = Math.ceil(s.sigLeft);
+        s.hudAt = now + 60;
+        s.mode = mode;
+        s.lastPhase = s.phase;
+        const dist = seg.len - s.x;
         const lim = s.work && s.x < s.work.to ? s.work : seg.limit;
-        let limit = null, over = false;
-        if (lim && s.x > lim.from - 160 && s.x < lim.to) {
-          limit = lim.kmh;
-          over = s.v * 3.6 > lim.kmh + 2;
-          if (over && s.x < lim.from && hint === "go") hint = "slow";
-        }
-        // 状态提示：小事件 > 施工区
-        let alert = null;
-        if (s.alert && now < s.alert.until) alert = s.alert;
-        else if (s.ev) alert = { text: `${EVENTS[s.ev.type].icon} ${s.ev.type === "intercom" ? "乘客紧急呼叫" : "前方有施工人员"}！快按【${EVENTS[s.ev.type].btn}】（${Math.ceil(s.ev.left)} 秒）`, kind: "event" };
-        else if (s.work && s.x > s.work.from - 200 && s.x < s.work.to) alert = { text: "🚧 施工区，限速 40", kind: "warn" };
+        const limit = lim && s.x > lim.from - 160 && s.x < lim.to ? lim.kmh : null;
         setHud({
-          kmh: Math.round(s.v * 3.6), dist: Math.max(0, Math.round(toStation)), hint,
-          tip: auto ? (s.phase === "ready" ? "自动发车…" : "") : s.phase === "ready" ? (s.sigLeft > 0 ? `🔴 红灯 ${Math.ceil(s.sigLeft)} 秒，等一等…` : "🟢 绿灯！按住【加速】出发！") : s.tip,
-          sig: s.phase === "ready" ? Math.ceil(s.sigLeft) : null, limit, ff: s.ff,
-          over: over && s.x > lim.from,
-          off: Math.abs(toStation) < 60 ? -toStation : null,
-          alert, evLeft: s.ev ? s.ev.left : 0,
+          kmh: Math.round(s.v * 3.6), dist, mode, ff: s.ff, sig: Math.ceil(s.sigLeft),
+          prediction: forecast(s.v, dist, lv.tol, lv.hint && !auto && s.phase === "run", inp.brk),
+          limit, over: !!limit && s.x > lim.from && s.v * 3.6 > limit + 2,
+          limitIn: limit ? Math.max(0, Math.ceil(lim.from - s.x)) : null,
+          alert: s.alert && now < s.alert.until ? s.alert : null,
+          evLeft: s.ev?.left, board: s.boardAnim, door: s.door, late: s.late?.t,
+          dwell: s.dwell, jumped: s.jumped, work: s.work && s.x < s.work.to,
         });
       }
     };
 
     const frame = (now) => {
-      const dt = Math.min(0.05, (now - prev) / 1000);
+      pollPad();
+      const elapsed = resumed.current ? 0 : Math.max(0, now - prev);
+      const dt = Math.min(0.05, elapsed / 1000);
+      resumed.current = false;
       prev = now;
-      if (g.current) { if (!paused.current) step(dt, now); draw(); }
+      const s = g.current;
+      if (s && !paused.current) {
+        // 奖励按未暂停的真实时间计算，只有物理步长需要上限。
+        s.clock += elapsed;
+        if (s.phase !== "done" || s.rewardAt) {
+          step(dt, s.clock);
+          setTrainAudio(s.v * 3.6, false);
+          draw();
+        }
+      } else setTrainAudio(0, true);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      // 父组件可能已开始播报本局成绩，卸载时仅释放牵引声。
+      setTrainAudio(0);
       window.removeEventListener("resize", resize);
       if (ro) ro.disconnect();
     };
@@ -570,290 +695,242 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
 
   // 点按钮：只有在这个按钮上“按下并松开”才算。
   // 防止按住刹车停车时，刹车按钮被换成别的按钮，手指一松就误点了。
-  const armed = useRef(null);
   const tap = (id, fn) => ({
     onPointerDown: () => { armed.current = id; },
     onClick: (e) => {
       const ok = e.detail === 0 || armed.current === id; // detail 为 0 是键盘触发
       armed.current = null;
-      if (ok) fn();
+      if (ok && !paused.current) fn();
     },
   });
 
   // 按住按钮：捕获这根手指，手指滑出按钮或在别处松开也能收到“松开”
+  const releasePointer = (e) => input.current.set("pointer:" + e.pointerId, null);
   const hold = (key) => ({
     onPointerDown: (e) => {
+      if (paused.current || e.button !== 0) return;
       e.preventDefault();
       sfx.unlock();
-      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
-      input.current[key] = true;
+      setUsingPad(false);
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+      input.current.set("pointer:" + e.pointerId, key);
     },
-    onPointerUp: () => { input.current[key] = false; },
-    onLostPointerCapture: () => { input.current[key] = false; },
-    onPointerCancel: () => { input.current[key] = false; },
+    onPointerUp: releasePointer, onLostPointerCapture: releasePointer, onPointerCancel: releasePointer,
     onContextMenu: (e) => e.preventDefault(),
   });
 
   const last = segIdx === trip.segs.length - 1;
-  const lamp = phase === "run" ? hud.hint : phase === "ready" ? (hud.sig > 0 ? "brake" : "go") : null;
-  const lampText = phase === "ready" ? (hud.sig > 0 ? `红灯 ${hud.sig}` : "绿灯出发") : { go: "加速前进", slow: "准备减速", brake: "快刹车！" }[lamp] || "停稳了";
-
-  const prog = Math.max(0, Math.min(100, 100 - (hud.dist / seg.len) * 100));
-  const doorPhase = phase === "open" || phase === "closing";
-  const status = phase === "missed" ? "冲过站啦！紧急刹车中…"
-    : phase === "open" || phase === "closing" ? doorMsg
-    : hud.alert ? hud.alert.text
-    : hud.tip;
-
+  const waiting = phase === "ready" && hud.sig > 0;
+  const doors = phase === "open" || phase === "closing";
+  const closing = phase === "closing";
+  const missed = phase === "missed";
+  const pred = hud.prediction;
+  const progress = clamp(1 - hud.dist / seg.len);
+  const near = Math.abs(hud.dist) < 60;
+  const hint = missed ? "越站制动" : auto ? "自动驾驶"
+    : waiting ? "红灯 " + hud.sig + " 秒" : phase === "ready" ? "绿灯出发"
+    : hud.over ? "区间超速" : hud.dwell ? "停车确认"
+    : hud.limit && lv.hint ? (hud.limitIn > 0 && hud.kmh > hud.limit ? "准备降速" : "限速区间")
+    : pred?.cue || "高手模式";
+  const tone = missed || waiting || hud.over ? "danger" : pred?.tone || "go";
+  const distanceText = Math.abs(hud.dist).toFixed(near ? 1 : 0);
+  const feedback = hud.alert && !doors && !missed && !card && !evt ? hud.alert : null;
+  const confirmKey = usingPad ? "A" : "Enter";
+  const story = card && !card.missed && stationArt(card.station).story;
+  const boarding = closing ? hud.door : lateRun ? hud.late : hud.board;
   return (
-    <div className="drive" style={{ "--line": line.color }}>
-      <div className="hud-top">
-        <button className="quit-btn" onClick={openQuit} aria-label="返回">←<span> 返回</span></button>
-        <button className="round-btn" onClick={onMute} aria-label={muted ? "打开声音" : "关闭声音"}>{muted ? "🔇" : "🔊"}</button>
-        <div className="line-chip">
-          <span className="line-num">{line.id}</span>
-          <span className="line-dir">开往<br /><b>{trip.terminal}</b></span>
+    <div className="drive cab" style={{ "--line": line.color }}>
+      <header className="cab-head">
+        <span className="cab-line">{line.id}</span>
+        <div className="cab-direction"><small>{line.name} · {lv.label}</small><strong>开往 {trip.terminal}</strong></div>
+        <div className="cab-route">
+          <span>{seg.from}</span>
+          <div className="cab-track">
+            <i style={{ width: pct(progress) }} />
+            <b style={{ left: pct(progress) }} />
+          </div>
+          <small>{doors || (card && !card.missed) ? "本站" : "下一站"}</small>
+          <strong>{seg.to}</strong>
+          <em>{segIdx + 1} / {trip.segs.length}</em>
         </div>
-        <div className="next-stop">
-          <small>下一站</small>
-          <b>{seg.to}</b>
-        </div>
-        {!auto && <div className="pax-chip" title="车上乘客">
-          <span className="pax-icon">👥</span>
-          <b>{onboard}</b><small>人</small>
+        <div className="cab-load"><Icon name="people" /><b>{onboard}</b><small>人</small></div>
+        <button className="cab-icon" aria-label={muted ? "打开声音" : "关闭声音"} title="声音 M" onClick={onMute}>
+          <Icon name={muted ? "mute" : "sound"} />
+        </button>
+        <button className="cab-icon" aria-label="暂停" title="暂停 Esc / Start" onClick={() => pause(true)}>
+          <Icon name="pause" />
+        </button>
+      </header>
+
+      <div className="scene cab-window" ref={wrapRef}>
+        <canvas ref={canvasRef} aria-label={seg.from + " 至 " + seg.to + " 行车画面"} />
+        {!card && <div className="cab-tags">
+          {practice && <span>单站特训</span>}
+          {escort && <span>{escort.badge}</span>}
+          {hud.work && <span>前方施工 · 限速 40 km/h</span>}
+          {seg.vip && <span title={VIPS[seg.vip].name}>乘客心愿 · {VIPS[seg.vip].need}</span>}
+          {combo > 0 && <span>连击 ×{combo}</span>}
+          {hud.ff && phase === "run" && <span>快进 ×{auto ? AUTO_FF_SPEED : FF_SPEED}</span>}
         </div>}
+        {feedback && <div role="status" className={"cab-feedback " + feedback.kind}>{feedback.text}</div>}
+        {evt && !card && !doors && (
+          <button className="cab-event" {...tap("event", handleEvent)}>
+            <Icon name="sound" />
+            <span>{evt.type === "horn" ? "前方有人" : "乘客呼叫"} · {EVENTS[evt.type].btn}</span>
+            <kbd>{usingPad ? "X / A" : "B / H"}</kbd>
+            <strong>{Math.ceil(hud.evLeft || EVENT_TIME)} s</strong>
+            <i style={{ width: pct((hud.evLeft ?? EVENT_TIME) / EVENT_TIME) }} />
+          </button>
+        )}
+        {story && <aside className="cab-story"><b>{card.station}</b>　{story}</aside>}
       </div>
 
-      {!auto && <div className="route">
-        <div className="route-line" />
-        {trip.names.map((n, i) => (
-          <div key={i} className={"stop" + (i <= segIdx ? " done" : "") + (i === segIdx + 1 ? " cur" : "")}>
-            <span className="stop-dot">{i === segIdx + 1 ? "🚇" : ""}</span>
-            <span className="stop-name">{n}</span>
-          </div>
-        ))}
+      {!card && <div className="cab-pis" title={[banner.zh, banner.en].filter(Boolean).join(" ")}>
+        <Icon name="sound" />
+        <div><span>{banner.zh}</span>{banner.en && <small lang="en">{banner.en}</small>}</div>
+        <b>{player}</b>
       </div>}
 
-      <div className="pis">
-        <span className="pis-icon">📢</span>
-        <div className="pis-text">
-          <p>{banner.zh}</p>
-          {banner.en && <p className="en">{banner.en}</p>}
-        </div>
-      </div>
-
-      {!card && !auto && (
-        <div className="dash">
-          <div className={"gauge" + (hud.over ? " over" : "")}>
-            <svg viewBox="0 0 120 120" aria-hidden="true">
-              <path d={arcPath(0, 1)} className="g-track" />
-              {hud.limit && <path d={arcPath(hud.limit / lv.vmax, 1)} className="g-limit" />}
-              <path d={arcPath(0, Math.min(1, hud.kmh / lv.vmax))} className="g-fill" />
-              {[0, 20, 40, 60, 80].map((v) => {
-                const [x, y] = polar(v / lv.vmax, 40);
-                return <text key={v} x={x} y={y} className="g-tick">{v}</text>;
-              })}
-              <line x1="60" y1="60" {...needle(hud.kmh / lv.vmax)} className="g-needle" />
-              <circle cx="60" cy="60" r="6" className="g-hub" />
-            </svg>
-            <div className="g-num"><b>{hud.kmh}</b><small>km/h</small></div>
-          </div>
-
-          {lv.hint ? (
-            <div className="signal" aria-label={lampText}>
-              <div className="signal-box">
-                <i className={"l green" + (lamp === "go" ? " on" : "")} />
-                <i className={"l yellow" + (lamp === "slow" ? " on" : "")} />
-                <i className={"l red" + (lamp === "brake" ? " on" : "")} />
-              </div>
-              <span className={"signal-text " + (lamp || "")}>{lampText}</span>
-            </div>
-          ) : (
-            <div className="signal off"><span className="signal-text">高手模式<br />没有提示灯</span></div>
-          )}
-
-          <div className="panel-mid">
-            {status ? (
-              <div className={"status" + (phase === "missed" || doorMsg.startsWith("哎呀") ? " bad" : "") + (doorPhase ? " door" : "") + (!doorPhase && hud.alert ? " alert-" + hud.alert.kind : "")}>{status}</div>
-            ) : auto ? (
-              <div className="status">🤖 自动驾驶 · 还有 <b>{hud.dist}</b> 米到 <b>{seg.to}</b></div>
-            ) : hud.off !== null ? (
-              <div className="status ok">停在<b>亮绿区</b> = 精准停车，多上乘客！</div>
-            ) : (
-              <div className="status">还有 <b>{hud.dist}</b> 米到 <b>{seg.to}</b></div>
-            )}
-            {hud.off !== null ? (
-              <div className="aim-bar">
-                <div className="zone" style={{ width: `${(lv.tol / 60) * 100}%` }} />
-                <div className="zone precise" style={{ width: `${(preciseTol / 60) * 100}%` }} />
-                <div className="center" />
-                <div className="ptr" style={{ left: `${50 + Math.max(-1, Math.min(1, hud.off / 60)) * 50}%` }} />
-              </div>
-            ) : (
-              <div className="ap-row">
-                <span className="ap-from">{seg.from}</span>
-                <div className="ap-bar">
-                  <div className="ap-fill" style={{ width: `${prog}%` }} />
-                  <span className="ap-train" style={{ left: `${prog}%` }}>🚇</span>
-                </div>
-                <span className="ap-to">{seg.to}</span>
-              </div>
-            )}
-          </div>
-
-        </div>
-      )}
-
-      <div className="scene" ref={wrapRef}>
-        <canvas ref={canvasRef} />
-        {askQuit && (
-          <div className="quit-ask" role="dialog" aria-label="要退出吗">
-            <div className="quit-box">
-              <b>⏸ 暂停了</b>
-              <p>要退出这一趟，回去重新选吗？</p>
-              <div className="quit-row">
-                <button className="big go" onClick={() => setAskQuit(false)}>▶ 继续开车</button>
-                <button className="big alt" onClick={onQuit}>← 退出重选</button>
-              </div>
-            </div>
-          </div>
-        )}
-        {/* 小标签浮在画面右上角，出现/消失不会改变画面大小（以前会让画面跳一下） */}
-        {!card && !auto && (hud.limit || (hud.ff && phase === "run") || combo > 0 || seg.vip || escort) && (
-          <div className="badges">
-            {escort && <div className="esc-chip">{escort.badge}</div>}
-            {combo > 0 && <div className="combo">🔥 连击 {combo}</div>}
-            {seg.vip && <div className="vip-chip" title={VIPS[seg.vip].name}>{VIPS[seg.vip].icon} {VIPS[seg.vip].need}</div>}
-            {hud.limit && <div className={"limit" + (hud.over ? " over" : "")}><b>{hud.limit}</b></div>}
-            {hud.ff && phase === "run" && <div className="ff">⏩ 快进</div>}
-          </div>
-        )}
-        {/* 停稳后：墙上壁画画的是什么——站名小故事 */}
-        {card && !card.missed && !auto && stationArt(card.station).story && (
-          <div className="story-tip">
-            <b>📜 {card.station}</b>
-            <span>{stationArt(card.station).story}</span>
-          </div>
-        )}
-      </div>
-
       {card ? (
-        <div className={"sheet " + card.kind}>
-          <div className="sh-head">
-            <h2 className={card.missed ? "bad" : ""}>{card.title}</h2>
-            <div className="stars">{"⭐".repeat(card.stars)}{"☆".repeat(3 - card.stars)}</div>
-            {!card.missed && (
-              <p className="err">
-                {Math.abs(card.err) <= 0.5 ? "分毫不差！" : card.err < 0 ? "离停车点还差 " : "超过停车点 "}
-                {Math.abs(card.err) > 0.5 && <b>{Math.abs(card.err).toFixed(1)} 米</b>}
-              </p>
-            )}
+        <div className={"cab-result " + card.kind}>
+          <div>
+            <small>{card.station} · {card.kind === "precise" ? "精准停车" : card.missed ? "越站" : "停靠完成"}</small>
+            <h2>{card.title} <span>{"★".repeat(card.stars)}{"☆".repeat(3 - card.stars)}</span></h2>
+            <span>{offsetLabel(card.err)}　{card.maxKmh} km/h　{card.time.toFixed(1)} s</span>
           </div>
-          <div className="sh-pax">
-            <div className="pax-tag">
-              {card.kind === "precise" ? "🎯 精准停车" : card.kind === "rough" ? "😅 没停准" : "😡 乘客生气了"}
-            </div>
-            <div className="pax-row">
-              <span>⬇️ 下车 <b>{card.alight}</b></span>
-              <span>⬆️ 上车 <b>{card.board}</b></span>
-            </div>
-            {card.vip && (
-              <div className={"vip-result" + (card.vipOk ? " ok" : "")}>
-                <span className="vip-icon">{VIPS[card.vip].icon}</span>
-                {card.vipOk
-                  ? <span>{VIPS[card.vip].thanks}<b> 感谢卡 +1 · 🪙 +{VIP_COINS}</b></span>
-                  : <span>没做到：{VIPS[card.vip].name}要“{VIPS[card.vip].need}”</span>}
-              </div>
-            )}
-            {(card.mult > 1 || card.lateBonus || card.event || card.start === "perfect" || card.start === "jump") && (
-              <div className="pax-extra">
-                {card.start === "perfect" && <span className="good">⚡ 完美起步 🪙 +{START_COINS}</span>}
-                {card.start === "jump" && <span className="bad">🚦 红灯抢跑，没有起步奖励</span>}
-                {card.mult > 1 && <span className="hot">🔥 连击 {card.combo}：上车 ×{card.mult}</span>}
-                {card.lateBonus && <span className="good">🏃 等到迟到乘客 +{LATE_BONUS}</span>}
-                {card.event === "ok" && <span className="good">{EVENTS[card.eventType].icon} 事件处理好 +{EVENT_BONUS}</span>}
-                {card.event === "fail" && <span className="bad">{EVENTS[card.eventType].icon} 事件没处理好 −{EVENT_PENALTY}</span>}
-              </div>
-            )}
-            <div className="pax-now">
-              车上 {card.before} → <b>{card.onboard}</b> 人
-              <em className={card.onboard >= card.before ? "up" : "down"}>
-                {card.onboard >= card.before ? "+" : ""}{card.onboard - card.before}
-              </em>
+          <div className="cab-breakdown">
+            <strong>上车 +{card.board}　下车 −{card.alight}　车上 {card.before} → {card.onboard} 人</strong>
+            <div>停车 +{card.precision}　准点 +{card.bonus}　超速 −{card.penalty}　{practice ? "特训不计金币" : "预计共 " + card.coins + " 金币"}</div>
+            <div className="cab-extras">
+              {card.start === "perfect" && <span>完美起步{!practice && " · 含 " + START_COINS + " 金币"}</span>}
+              {card.start === "jump" && <span>红灯抢跑</span>}
+              {card.mult > 1 && <span>连击 {card.combo} · 上车 ×{card.mult}</span>}
+              {card.lateBonus && <span>等到乘客 +{LATE_BONUS}</span>}
+              {card.event && <span>{card.event === "ok" ? "事件完成 +" + EVENT_BONUS : "事件失败 −" + EVENT_PENALTY}</span>}
+              {card.vip && <span>{card.vipOk ? VIPS[card.vip].thanks + " 感谢卡 +1 · 含 " + VIP_COINS + " 金币" : "心愿未达成 · " + VIPS[card.vip].need}</span>}
             </div>
           </div>
-          <div className="sh-score">
-            <span>🎯 停车准度 <b>+{card.precision}</b></span>
-            <span>⏱ 准点 <b>+{card.bonus}</b></span>
-            {card.penalty > 0 && <span>⚠️ 超速 <b>-{card.penalty}</b></span>}
-            <span className="sum">驾驶分 <b>{card.total}</b></span>
-            {card.coins > 0 && <span className="coins">🪙 金币 <b>+{card.coins}</b></span>}
-          </div>
-          <button className="big go sh-btn" {...tap("next", next)}>{escort ? escort.nextLabel : last ? "看成绩 🏁" : "发车 ▶"}</button>
-        </div>
-      ) : auto ? (
-        <div className="console auto">
-          <div className="auto-card">
-            <div className="auto-title">🤖 自动驾驶中{escort && escort.badge ? <span className="esc-chip">{escort.badge}</span> : null}</div>
-            <div className="ap-row">
-              <span className="ap-from">{seg.from}</span>
-              <div className="ap-bar">
-                <div className="ap-fill" style={{ width: `${prog}%` }} />
-                <span className="ap-train" style={{ left: `${prog}%` }}>🚇</span>
-              </div>
-              <span className="ap-to">{seg.to}</span>
-            </div>
-            <small className="auto-sub">{phase === "open" || phase === "closing" ? "到站了，乘客上下车…" : "中间的站自动开，坐好扶稳就行～"}</small>
-          </div>
-        </div>
-      ) : phase === "open" || phase === "closing" ? (
-        <div className="console doors">
-          <button className={"close-btn" + (lateRun ? " wait" : "")} disabled={!canClose || phase === "closing"} {...tap("close", closeDoor)}>
-            {phase === "closing" ? "关门中…" : !canClose ? "乘客上下车中…" : lateRun ? "⏳ 有人跑来了…（现在关门他就赶不上）" : "🚪 关门"}
+          <div className="cab-score"><small>驾驶分</small><b>{card.total}</b></div>
+          <button className="cab-primary" {...tap("next", next)}>
+            {escort ? escort.nextLabel : last ? "看成绩" : "下一站发车"} <kbd>{confirmKey}</kbd>
           </button>
+        </div>
+      ) : doors ? (
+        <div className="cab-doors">
+          <Icon name="doors" />
+          <div>
+            <strong>{seg.door}侧车门 · {closing ? "正在关门" : doorMsg}</strong>
+            <div className="cab-track"><i style={{ width: pct(boarding || 0) }} /></div>
+          </div>
+          {!auto && <button className="cab-primary" disabled={!canClose || closing} {...tap("close", closeDoor)}>
+            {closing ? "关门中" : !canClose ? "上下车中" : lateRun ? "不等了，关门" : "关门"} <kbd>{confirmKey}</kbd>
+          </button>}
         </div>
       ) : (
-        <div className="console">
-          <button className="pedal brake" {...hold("brk")}>
-            <span className="pedal-icon">✋</span>
-            <span className="pedal-text">刹车</span>
-            <small>按住减速</small>
-          </button>
-          <div className="console-mid">
-            {evt ? (
-              <button className="event-btn" {...tap("event", handleEvent)}>
-                <span>{EVENTS[evt.type].icon}</span>{EVENTS[evt.type].btn}
-                <small>{Math.ceil(hud.evLeft || EVENT_TIME)} 秒</small>
-              </button>
-            ) : (
-              <>
-                <span className="driver">🧑‍✈️ {player}</span>
-                <span className="keys">键盘 ↑ 加速 · ↓ 刹车 · B 广播/鸣笛</span>
-              </>
-            )}
+        <div className={"cab-desk" + (auto ? " cab-auto" : "")}>
+          {!auto && <button className="cab-lever cab-brake" disabled={missed} aria-pressed={hud.mode === "制动"} {...hold("brk")}>
+            <Icon name="brake" /><b>刹车</b><small>按住减速</small><kbd>{usingPad ? "LT" : "S / 空格"}</kbd>
+          </button>}
+          <div className={"cab-display " + tone}>
+            <Speedometer kmh={hud.kmh} max={lv.vmax} over={hud.over} limit={hud.limit} />
+            <div className="cab-info">
+              <div className="cab-readout">
+                <div className="cab-signal"><b><i />{hint}</b><small>{hud.mode || "静止"}　{seg.door}侧开门</small></div>
+                {hud.limit && <div className="cab-restrict">
+                  <b>{hud.limit}</b><small>{hud.limitIn ? hud.limitIn + " m 后" : "限速中"}</small>
+                </div>}
+                <div className="cab-distance"><small>{hud.dist < 0 ? "越过" : "剩余"}</small><b>{distanceText}</b> m</div>
+              </div>
+              <div className={"cab-ruler" + (near ? " near" : "")}>
+                {near && lv.hint && !auto && <>
+                  <i className="cab-zone" style={{ width: pct(lv.tol / 60) }} />
+                  <i className="cab-precise" style={{ width: pct(preciseTol / 60) }} />
+                  <i className="cab-mark" />
+                </>}
+                {near && (!lv.hint || auto) && <i className="cab-mark" />}
+                {!near && <i className="cab-progress" style={{ width: pct(progress) }} />}
+                {pred && hud.kmh > 0 && (!near || Math.abs(pred.offset) <= 60) &&
+                  <i className="cab-forecast" style={{ left: pct(near ? 0.5 + pred.offset / 120 : 1 + pred.offset / seg.len) }} />}
+                <i className="cab-position" style={{ left: pct(near ? 0.5 - hud.dist / 120 : progress) }} />
+              </div>
+              <div className="cab-instruction">
+                {auto ? "自动驾驶 · 中间站自动停靠" : missed ? "已越过停车区，正在紧急制动"
+                  : waiting ? "等待绿灯 · 提前加速会失去起步奖励"
+                  : phase === "ready" ? (hud.jumped ? "信号开放 · 按住加速出发" : "按住加速 · 绿灯 1.5 秒内起步有奖励")
+                  : pred && hud.kmh > 0 ? <><span>◇ 现在刹车约 {pred.distance.toFixed(1)} m 停稳</span><b>{offsetLabel(pred.offset)}</b></>
+                  : pred ? (near ? "白线为车位 · 绿色为精准停车区" : "按住加速继续前进")
+                  : "手动驾驶 · 无制动辅助提示"}
+              </div>
+            </div>
           </div>
-          <button className={"pedal go" + (phase === "ready" && hud.sig > 0 ? " wait" : "")} {...hold("acc")}>
-            <span className="pedal-icon">{phase === "ready" && hud.sig > 0 ? hud.sig : "🚀"}</span>
-            <span className="pedal-text">{phase === "ready" && hud.sig > 0 ? "等绿灯" : "加速"}</span>
-            <small>{phase === "ready" && hud.sig > 0 ? "红灯别按" : "按住前进"}</small>
-          </button>
+          {!auto && <button className={"cab-lever cab-power" + (waiting ? " waiting" : "")} disabled={missed} aria-pressed={hud.mode === "牵引"} {...hold("acc")}>
+            <Icon name="power" /><b>{waiting ? "等绿灯" : "加速"}</b><small>{waiting ? "红灯勿按" : "按住前进"}</small><kbd>{usingPad ? "RT" : "W / ↑"}</kbd>
+          </button>}
+        </div>
+      )}
+      {askQuit && (
+        <div className="cab-overlay" role="dialog" aria-modal="true" aria-label="驾驶暂停">
+          <div className="cab-dialog">
+            <small>{line.name}　{seg.from} → {seg.to}</small>
+            <h2>驾驶已暂停</h2>
+            <div className="cab-help">
+              <span>加速</span><b>W / ↑</b><b>RT / 左摇杆上</b>
+              <span>刹车</span><b>S / ↓ / 空格</b><b>LT / 左摇杆下</b>
+              <span>广播 / 鸣笛</span><b>B / H</b><b>X / A</b>
+              <span>关门 / 继续</span><b>Enter</b><b>A</b>
+              <span>暂停 / 恢复</span><b>Esc</b><b>Start</b>
+            </div>
+            {lv.hint && !auto && <p>白线是车位，菱形是现在按住刹车的预计停车点。进站后让白线停在绿色区内。</p>}
+            <div className="cab-options">
+              {["继续行程", "退出重选"].map((label, i) => (
+                <button key={label} ref={el => { pauseButtons.current[i] = el; }} className={i === choice ? "cab-primary" : ""}
+                  onFocus={() => setChoice(i)} onClick={() => i ? onQuit() : pause(false)}>{label}</button>
+              ))}
+            </div>
+            <details className="cab-itinerary">
+              <summary ref={el => { pauseButtons.current[2] = el; }}>沿途车站与广播 · {segIdx + 1} / {trip.segs.length}</summary>
+              <p>{trip.names?.join(" → ")}</p>
+              <p>{banner.zh}</p>
+              {banner.en && <p lang="en">{banner.en}</p>}
+            </details>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-// 速度表：0–1 对应 225°（左下）到 -45°（右下），顺时针扫过 270°
-function polar(f, r) {
-  const a = ((225 - 270 * f) * Math.PI) / 180;
-  return [60 + r * Math.cos(a), 60 - r * Math.sin(a)];
+const clamp = n => Math.max(0, Math.min(1, n));
+const pct = n => clamp(n) * 100 + "%";
+const offsetLabel = n => Math.abs(n) < 0.05 ? "对准停车标" : (n < 0 ? "提前 " : "越过 ") + Math.abs(n).toFixed(1) + " m";
+
+function Speedometer({ kmh, max, limit, over }) {
+  return (
+    <div className={"cab-speed" + (over ? " over" : "")}>
+      <svg viewBox="0 0 120 110" aria-hidden="true">
+        {Array.from({ length: 41 }, (_, i) => {
+          const v = max * i / 40;
+          const color = limit && v > limit ? "#ff966c" : v <= kmh ? "currentColor" : "#466179";
+          return <path key={i} transform={"rotate(" + (-130 + i * 6.5) + " 60 60)"}
+            d={i % 5 ? "M60 5v6" : "M60 4v12"} stroke={color} strokeWidth={i % 5 ? 2.5 : 3.5} />;
+        })}
+        <path d="M56 18h8l-4 7Z" fill="white" transform={"rotate(" + (-130 + kmh * 260 / max) + " 60 60)"} />
+        <text x="24" y="107">0</text><text x="94" y="107">{max}</text>
+      </svg>
+      <strong>{kmh}</strong><small>km/h</small>
+    </div>
+  );
 }
-function arcPath(f0, f1, r = 50) {
-  const [x0, y0] = polar(f0, r), [x1, y1] = polar(f1, r);
-  const large = (f1 - f0) * 270 > 180 ? 1 : 0;
-  return `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1}`;
-}
-function needle(f) {
-  const [x, y] = polar(Math.min(1, f), 44);
-  return { x2: x, y2: y };
+
+const icons = {
+  people: "M15 21v-2a6 6 0 0 0-12 0v2 M9 3a4 4 0 1 0 .01 0 M16 4a3.5 3.5 0 0 1 0 7 M17 14q5 1 5 7",
+  pause: "M6 4h3v16H6z M15 4h3v16h-3z",
+  sound: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q7 7 0 14",
+  mute: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6 M16 15l6-6",
+  brake: "M7 2q-10 10 0 20 M17 2q10 10 0 20 M12 5a7 7 0 1 0 .01 0 M9 12h6",
+  power: "M4 13l8-8 8 8 M4 20l8-8 8 8",
+  doors: "M3 3h18v18H3z M12 3v18 M7 9v5 M17 9v5",
+};
+function Icon({ name }) {
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.9" aria-hidden="true"><path d={icons[name]} /></svg>;
 }

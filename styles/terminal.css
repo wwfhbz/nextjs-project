@@ -1,0 +1,189 @@
+/* 主界面的层次来自轨道与天空，文字只覆盖画面左侧。 */
+.terminal {
+  --gold: #ffce53;
+  --night: #071f34;
+  --teal: #64f7de;
+  --edge: max(5.5vw, env(safe-area-inset-left));
+  background: linear-gradient(0deg, #041b2ef5, transparent 21%, transparent 88%, #082c424d),
+    linear-gradient(90deg,#06243ed9, #05243c8a 30%, #07253800 58%),
+    url('/last-light.webp') center 49% / cover no-repeat, #07455d;
+  color: white; height: 100%; overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; position: relative; isolation: isolate;
+}
+.terminal button, .rail-brand, .balance, .balance span, .train-top, .train-footer, .key-legend {
+  display: flex; align-items: center; gap: 10px;
+}
+.terminal button {
+  background: none; color: inherit; padding: 0;
+  transition: background-color .17s, transform .17s, color .17s;
+}
+.terminal button:active { transform: scale(.97); }
+.terminal button:focus-visible, .navigating .app :is(button, input, a):focus {
+  outline: 3px solid #ffe176; outline-offset: 4px;
+}
+.terminal button svg, .rail-brand svg, .balance svg { width: 23px; height: 23px; flex-shrink: 0; }
+.train-top, .train-footer {
+  flex: none; padding: 0 var(--edge); min-height: clamp(66px, 10vh, 112px);
+  font-size: clamp(14px,1.1vw,19px);
+}
+.train-top { padding-top: env(safe-area-inset-top); }
+.rail-brand {
+  margin-right: auto; font-weight: 800; letter-spacing: .12em; font-size: .95em;
+  text-shadow: 0 1px 6px #042535a6;
+}
+.rail-brand i { width: 24px; height: 2px; background: var(--teal); }
+.rail-brand svg { height: 30px; width: 30px; color: var(--teal); }
+.train-top button, .balance {
+  background: #052039df; border: 1px solid #b9eeff47; height: 44px;
+  border-radius: 12px; font-weight: 700; box-shadow: 0 3px 10px #03243424;
+}
+.balance { padding: 0 18px; gap: 21px; }
+.balance svg { width: 18px; height: 18px; color: var(--gold); }
+.balance span { gap: 7px; }
+.balance span:first-child svg { color: var(--teal); width: 22px; height: 22px; }
+.train-top button { width: 44px; justify-content: center; }
+.train-top button:hover { color: var(--teal); background: var(--night); }
+.terminal-main {
+  flex: 1 0 auto; margin: 0 var(--edge); display: flex; flex-direction: column;
+  align-items: flex-start; justify-content: center; padding: 2vh 0 4vh;
+}
+.wordmark { transform: skew(-9deg) rotate(-4deg); margin: 0 0 clamp(28px,5.8vh,85px) .5vw; }
+.wordmark h1 {
+  font: 900 clamp(64px,min(7.65vw,13vh),154px)/1.08 var(--display); margin: 0;
+  letter-spacing: -.075em; color: white; white-space: nowrap; paint-order: stroke fill;
+  -webkit-text-stroke: .068em #05263c; text-shadow: 0 .068em #062539, .033em .085em #062539, .015em .11em #009f98;
+}
+.wordmark span, .wordmark h1 i { color: var(--gold); }
+.wordmark h1 i { font-family: Arial, sans-serif; margin-left: .06em; }
+.wordmark div {
+  display: flex; align-items: center; gap: .75em; padding-left: .28em;
+  font: italic 1000 clamp(14px,1.55vw,30px)/1.25 Arial,sans-serif;
+  letter-spacing: .28em; color: #fff; text-shadow: 1px 2px 1px #0a293f; margin-top: .55em;
+}
+.wordmark div i { background: var(--teal); height: 4px; flex: 1; box-shadow: 0 2px #074355; }
+.wordmark div i:first-child { max-width: 15%; }
+.terminal nav { width: clamp(326px,29vw,535px); display: grid; gap: clamp(4px,.86vh,13px); }
+.terminal nav button {
+  padding: 0 1.2em; gap: .82em; border-radius: 12px; position: relative;
+  font-size: clamp(18px,min(1.65vw,2.9vh),32px); text-align: left;
+  animation: pull-in .35s both ease-out;
+}
+.terminal nav button b { letter-spacing: .075em; white-space: nowrap; }
+.terminal nav button small { font-size: .68em; margin-left: auto; }
+.terminal nav .depart {
+  background: linear-gradient(105deg,#ffe883,#ffbf3c); color: #102a3c; font-size: clamp(23px,2vw,36px);
+  height: clamp(60px,8.6vh,108px); margin-bottom: .35em; padding: 0 .88em;
+  box-shadow: inset 0 2px 1px #fff9ae, 0 4px #c46621, 0 8px 22px #071a2d50;
+  gap: .55em;
+}
+.terminal .depart b { font-weight: 1000; }
+.terminal .depart small { font-size: .56em; font-weight: bold; text-align: right; }
+.terminal nav .mode {
+  background: linear-gradient(100deg, #06253cf2 15%,#0d3449e6);
+  border: 1px solid #a9e0ee33; height: clamp(46px,6.75vh,88px); box-shadow: 0 3px 12px #00112d23;
+}
+.terminal .mode svg:first-child { color: var(--teal); width: 1.12em; height: 1.12em; }
+.terminal .mode svg:last-child { width: .9em; opacity: .7; }
+.terminal .mode small { color: #c9e5ec; }
+.terminal .mode:is(:hover,:focus-visible) { background: #096c75; border-color: var(--teal); transform: translateX(.35em); }
+.terminal .depart:is(:hover,:focus-visible) { filter: brightness(1.1); transform: translateX(.35em); }
+.train-footer {
+  gap: clamp(20px,3vw,64px); background: #031c30ba;
+  border-top: 1px solid #c4ffff30; padding-bottom: env(safe-area-inset-bottom);
+}
+.train-footer button { font-weight: 700; font-size: 1.15em; height: 48px; letter-spacing: .05em; }
+.train-footer svg { color: var(--teal); }
+.train-footer button:hover { color: var(--gold); }
+.train-footer small { font-size: .78em; font-weight: 500; color: #bfdae1; }
+.key-legend { margin-left: auto; gap: 6px; color: #d0e9f1; }
+.key-legend kbd { padding: 2px 7px; border-radius: 5px; border: 1px solid #93bbcb; font: inherit; }
+@keyframes pull-in { from { opacity: 0; translate: -16px; } to { opacity: 1; translate: 0; } }
+.calm *, .calm *::before, .calm *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+
+/* 车票色纸面和深色车站导视 */
+.app.with-back {
+  --ink: #092b41; --ink2: #415e6d; --green: #047f73; --green-dark: #025c58;
+  --display: var(--body); --yellow: #ffbd45;
+  background: linear-gradient(#e6f4f5e8, #ebf5f5f5), url('/last-light.webp') center/cover;
+}
+.app.with-back .page { max-width: 1024px; scroll-padding: 76px 18px; }
+.app.with-back .page.center { justify-content: safe center; }
+.with-back .logo.small { font-weight: 950; letter-spacing: .015em; margin: 4px 0 12px; }
+.with-back .back-fab, .with-back .mute {
+  background: #082b41; color: #fff; border-radius: 12px; box-shadow: 0 3px 6px #01333930;
+}
+.with-back .mute { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
+.with-back :is(.panel,.level-node,.line-card,.how-card,.esc-card,.goal-list,.rank-bar,.badge-item,.daily-note,.choice button) {
+  border-radius: 14px; box-shadow: 0 4px 14px #072e4210;
+}
+.with-back button { transition: filter .14s, translate .14s; }
+.with-back button:enabled:hover { filter: brightness(1.04); translate: 0 -2px; }
+.with-back .big { border-radius: 12px; font-size: clamp(17px,2vw,22px); }
+.with-back .big.go { background: #007b72; box-shadow: 0 4px #024e50; }
+.with-back .big.alt { background: #143951; box-shadow: 0 4px #061f30; }
+.with-back .start-btn { font-size: 22px; font-weight: 800; }
+.with-back .choice button.on { background: #d7f8ee; border-color: #06877d; box-shadow: none; }
+.with-back .choice button { font-size: 17px; flex-direction: row; gap: 12px; }
+.with-back .setup .choice button span { font-size: 21px; }
+.with-back .level-intro { max-width: 660px; }
+.with-back .level-intro .goal-list { font-size: clamp(16px,2vw,20px); }
+.with-back .step-title, .with-back .chapter-title, .with-back .setup-head h1 { font-weight: 850; }
+.with-back .level-node.locked { color: #587082; }
+.with-back .level-node:not(.locked):hover { outline: 3px solid #107971; }
+.with-back .lines { margin: 20px 0; }
+.with-back .line-card { border-left: 6px solid var(--line); }
+.with-back .practice { border-top: 4px solid #0b9688; }
+.practice-route { display: flex; justify-content: space-between; text-align: center; align-items: center; gap: 10px; margin: 16px 0; }
+.practice-route strong { font-size: clamp(17px,2vw,24px); }
+.practice-route small { display: block; font-size: 14px; font-weight: 500; margin-top: 5px; }
+.practice-route button, .pref-row button { padding: 12px 16px; background: #e6f1f2; border-radius: 10px; font-weight: bold; font-size: 16px; }
+.practice-route button { font-size: 26px; min-width: 48px; padding: 6px; }
+.debrief strong { font-size: 50px; color: #007b72; }
+.debrief .panel { padding: clamp(16px,4vw,56px); }
+.debrief .row { justify-content: center; }
+.pref-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 18px; }
+.pref-row button[aria-pressed=true] { background: #0a625c; color: white; }
+.slider { display: grid; gap: 8px; grid-template-columns: 7em minmax(0,1fr) 3em; align-items: center; margin: 14px 0; }
+.slider input { width: 100%; accent-color: #00796c; height: 30px; }
+.slider b { text-align: right; }
+.bindings { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 12px; }
+.save-error { position: fixed; top: 15%; left: 50%; transform: translateX(-50%); z-index: 5; padding: 12px; background: #fff4d6; color: #8d2018; }
+@media (max-width: 900px) {
+  .key-legend { display: none; }
+  .terminal { --edge: 4vw; }
+}
+@media (max-width: 680px), (max-aspect-ratio: 4/5) {
+  .terminal {
+    background: linear-gradient(180deg,#041a334d,transparent 17%,transparent 30%,#031d36d9 54%,#051e32 82%),
+      url('/last-light.webp') 73% 0 / auto 57% no-repeat,#051e32;
+  }
+  .rail-brand, .train-footer small { display: none; }
+  .train-top { min-height: 62px; gap: 7px; }
+  .balance { margin-right: auto; gap: 10px; padding: 0 10px; }
+  .train-top button { width: 39px; }
+  .train-top button, .balance { height: 39px; }
+  .terminal-main { padding: max(15vh,80px) 0 2.5vh; justify-content: flex-end; align-items: center; }
+  .wordmark { margin: 0 0 3vh; }
+  .wordmark h1 { font-size: clamp(48px,14.5vw,88px); }
+  .terminal nav { width: min(100%,460px); gap: 6px; }
+  .terminal nav .mode { height: clamp(43px,6.15vh,62px); }
+  .terminal nav .depart { height: clamp(52px,7.35vh,76px); }
+  .train-footer { min-height: 62px; justify-content: space-between; gap: 4px; }
+  .train-footer button { font-size: clamp(13px,3.7vw,17px); gap: 4px; }
+  .train-footer button svg { width: 18px; }
+  .bindings { font-size: 13px; }
+  .with-back .choice button { min-width: 80px; font-size: 14px; gap: 4px; }
+  .with-back .setup .choice button span { display: none; }
+}
+@media (max-height: 590px) and (min-width: 681px) {
+  .train-top, .train-footer { min-height: 46px; }
+  .train-top button,.balance { height: 36px; }
+  .terminal-main { padding: 6px 0 12px; }
+  .wordmark { margin-bottom: 16px; }
+  .wordmark h1 { font-size: 48px; }
+  .wordmark div { display: none; }
+  .terminal nav { gap: 3px; width: 282px; }
+  .terminal nav .mode { height: 34px; font-size: 16px; }
+  .terminal nav .depart { height: 41px; font-size: 18px; }
+  .train-footer button { height: 42px; font-size: 14px; }
+}
