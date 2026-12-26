@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { Settings, Terminal, useSettings } from "../components/Terminal";
+import { Icon, Settings, Terminal, useSettings } from "../components/Terminal";
 import { useMenuControls } from "../components/menuControls";
 import { Practice, Debrief } from "../components/Practice";
 import { practiceTrip, recordPractice } from "../lib/practice";
@@ -550,6 +550,7 @@ export default function Home() {
       <Head>
         <title>地铁冲冲冲！ · Metro Rush</title>
         <link rel="preload" as="image" href="/last-light.webp" />
+        <link rel="prefetch" as="image" href="/art/dusk.webp" />
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
         <link rel="icon" href="/favicon.ico" />
       </Head>
@@ -561,7 +562,7 @@ export default function Home() {
         </button>
       )}
 
-      {screen !== "play" && screen !== "home" && <button className="mute" onClick={toggle} aria-label={mute ? "打开声音" : "关闭声音"}>{mute ? "🔇" : "🔊"}</button>}
+      {screen !== "play" && screen !== "home" && <button className="mute" onClick={toggle} aria-label={mute ? "打开声音" : "关闭声音"}><Icon name={mute ? "muted" : "sound"} /></button>}
       {screen === "home" && (
         <Terminal go={setScreen} play={openLevel} target={target} progress={progress} stars={starsTotal}
           rank={rank} daily={today} openDaily={openDaily} mute={mute} toggle={toggle}
@@ -573,7 +574,7 @@ export default function Home() {
         leave={() => setScreen("setup")} />}
       {screen === "lines" && (
         <div className="page line-select">
-          <h1 className="logo small">自由驾驶</h1>
+          <h1 className="logo small"><Icon name="map" />自由驾驶</h1>
           <p className="sub">沿途接客、双人比拼，或挑一段线路练习停车。每条线都能从上次停下的车站继续。</p>
           <div className="lines">
             {LINES.map((l) => {
@@ -601,7 +602,7 @@ export default function Home() {
       )}
       {screen === "how" && (
         <div className="page manual">
-          <h1 className="logo small">驾驶指南</h1>
+          <h1 className="logo small"><Icon name="help" />驾驶指南</h1>
           <div className="panel bindings">
             <b>操作</b><b>键盘</b><b>标准手柄</b>
             <span>加速 / 制动</span><span>W / S 或 ↑ / ↓</span><span>RT / LT</span>
@@ -826,7 +827,7 @@ export default function Home() {
 
       {screen === "levels" && progress && (
         <div className="page levels">
-          <h1 className="logo small">🗺️ 闯关模式</h1>
+          <h1 className="logo small"><Icon name="flag" />闯关模式</h1>
           <div className="rank-bar">
             <span className="rank-badge">{rank.icon} {rank.name}</span>
             <span>⭐ {starsTotal} / 72</span>
@@ -876,7 +877,7 @@ export default function Home() {
 
       {screen === "escortList" && progress && (
         <div className="page escort-list">
-          <h1 className="logo small">🧭 换乘挑战</h1>
+          <h1 className="logo small"><Icon name="swap" />换乘挑战</h1>
           <p className="sub">乘客要去一个地方，你来当司机送他过去！出发前先听一遍路线，记在脑子里，再凭记忆选坐几号线、往哪个方向、在哪一站换乘。
             <button className="read-btn" onClick={() => escSay("乘客要去一个地方，你来当司机送他过去！出发前先听一遍路线，记在脑子里。路上凭记忆选坐几号线、往哪个方向、在哪一站换乘。忘了也没关系，可以点听提示。每次上车后的第一站和目的地自己开，中间的站会自动驾驶。")}>🔊</button>
           </p>
@@ -1056,7 +1057,7 @@ export default function Home() {
         const next = SKINS[progress.evo + 1];
         return (
           <div className="page garage">
-            <h1 className="logo small">🧬 列车进化</h1>
+            <h1 className="logo small"><Icon name="train" />列车进化</h1>
             <p className="sub">每上来一位乘客赚 1 枚金币。攒够金币，列车就能进化成更厉害的下一代！</p>
             <div className="coin-bank">🪙 <b>{progress.coins}</b> 枚金币</div>
             <div className="evo-path">
@@ -1098,7 +1099,7 @@ export default function Home() {
 
       {screen === "album" && progress && (
         <div className="page album">
-          <h1 className="logo small">📖 集站手册</h1>
+          <h1 className="logo small"><Icon name="book" />集站手册</h1>
           <p className="sub">开过并停靠的车站会被点亮。集齐一条线，就能得到这条线的徽章！</p>
           <div className="panel">
             <h3>🏅 成就（{progress.unlocked.length} / {ACHIEVEMENTS.length}）</h3>

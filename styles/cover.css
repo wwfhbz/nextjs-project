@@ -1,0 +1,116 @@
+/* 封面美术：所有菜单页都和首页一样——封面原画做底，深海蓝玻璃卡片，金色主按钮，青绿点缀。
+   最后加载，只改颜色和质感，不改布局。 */
+.app.with-back {
+  --ink: #f3fbff; --ink2: #b4d2de; --card: #082b44e6; --line-soft: #ffffff1f;
+  --gold: #ffce53; --teal: #64f7de; --green: #35d7b4; --green-dark: #7ff3d8; --yellow: #ffce53;
+  --glass: linear-gradient(150deg, #0d3a55eb, #06243cf0); --edge-line: #a9e0ee38;
+  color: var(--ink); color-scheme: dark;
+  background: linear-gradient(180deg, #052039d9, #06263da8 34%, #041b2ee8), url('/last-light.webp') 62% center / cover, #051e32;
+}
+@media (max-aspect-ratio: 4/5) {
+  .app.with-back { background: linear-gradient(180deg, #05203999, #06263d8c 30%, #041b2e 86%), url('/last-light.webp') 74% 0 / auto 88% no-repeat, #041b2e; }
+}
+.with-back .logo.small, .with-back .setup-head h1 { color: #fff; text-shadow: 0 2px 0 #05263c, 0 3px 14px #021624b0; }
+.with-back .logo.small { display: flex; align-items: center; gap: .4em; }
+.with-back .center .logo.small { justify-content: center; }
+.with-back .logo.small svg { width: 1.05em; height: 1.05em; color: var(--teal); flex: none; }
+.with-back :is(.step-title, .chapter-title) { color: #fff; text-shadow: 0 2px 8px #021624; }
+.with-back :is(.sub, .page > .note, .chapter-title small, .step-title small, .setup-head p) { color: #d5ebf3; text-shadow: 0 1px 6px #021624; }
+.with-back .step-no { background: var(--teal); color: #062438; }
+
+/* 卡片 */
+.with-back :is(.panel, .line-card, .how-card, .esc-card, .goal-list li, .rank-bar, .level-result, .new-badges, .pass-card, .esc-say, .ride-btn, .guide-steps li, .evo-card, .level-node, .esc-task) {
+  background: var(--glass); color: var(--ink); box-shadow: 0 6px 20px #00112d4d, inset 0 1px #ffffff17;
+}
+.with-back :is(.panel, .how-card, .goal-list li, .rank-bar, .level-result, .pass-card, .esc-say, .esc-card, .evo-card) { border: 1px solid var(--edge-line); }
+.with-back .esc-say { border-left: 6px solid var(--gold); }
+.with-back .esc-task { border-radius: 14px; padding: 6px 16px; }
+.with-back .line-card { border: 1px solid var(--edge-line); border-left: 6px solid var(--line); }
+.with-back :is(.line-card, .esc-card, .ride-btn):hover { border-color: var(--teal); }
+.with-back .lc-num { box-shadow: inset 0 2px #ffffff4d, inset 0 -4px #0003, 0 3px 10px #0005; }
+.with-back .lv1 { background: #35d7b433; color: #8ff5dc; }
+.with-back .lv2 { background: #ffce5330; color: #ffdf8e; }
+.with-back .lv3 { background: #ff7c6b33; color: #ffb9ae; }
+.with-back .esc-lv { background: #64f7de24; color: #a5f8e8; }
+.with-back .esc-card.done, .with-back .level-node.full { background: linear-gradient(150deg, #6b5426f2, #2c3340f2); border-color: var(--gold); }
+.with-back .level-node.locked { background: #06213ad1; border-color: #ffffff24; color: #9bbac8; }
+.with-back .level-node.locked .ln-num { background: #ffffff1c; }
+.with-back .level-node:not(.locked):hover { outline-color: var(--teal); }
+.with-back .ln-stars i:not(.on), .with-back .esc-card .ln-stars i:not(.on), .with-back .big-stars span:not(.on) { color: #ffffff38; }
+.with-back :is(.ln-stars, .esc-card .ln-stars) i.on, .with-back .big-stars span.on { color: var(--gold); }
+.with-back .rank-badge, .with-back .coin-bank, .with-back .title { background: #ffce5326; border-color: #ffce5399; color: #ffe7ac; }
+.with-back .coin-bank { background: #1f3340e6; }
+.with-back .coin-bank b, .with-back .totalscore, .with-back .winner, .with-back .board li b, .with-back .ride-tip { color: var(--gold); }
+.with-back .goal-list li.ok { background: linear-gradient(150deg, #0c6a63f0, #084552f0); }
+
+/* 按钮 */
+.with-back .big.go, .with-back .skin-btn.buy {
+  background: linear-gradient(105deg, #ffe883, #ffbf3c); color: #102a3c;
+  box-shadow: inset 0 2px 1px #fff9ae, 0 4px #c46621, 0 8px 22px #071a2d50;
+}
+.with-back .big.alt, .with-back .share-btn {
+  background: linear-gradient(100deg, #0b4256, #0f5a68); color: #fff; border: 1px solid #a9e0ee55;
+  box-shadow: 0 4px #04202f, 0 8px 20px #071a2d50;
+}
+.with-back .share-btn { background: linear-gradient(105deg, #ff9d5c, #f0703f); border-color: #ffd0a8; box-shadow: 0 4px #9d3d1f, 0 8px 20px #071a2d50; }
+.with-back .big:disabled, .with-back .skin-btn.buy:disabled { background: #ffffff1a; color: #b9d0da; box-shadow: none; }
+.with-back .choice button, .with-back .practice-route button, .with-back .pref-row button, .with-back .track-picker button, .with-back .skin-btn {
+  background: #ffffff14; color: var(--ink); border: 1px solid #a9e0ee40; box-shadow: none;
+}
+.with-back .choice button.on, .with-back .pref-row button[aria-pressed=true], .with-back .track-picker button[aria-pressed=true] {
+  background: #0c8c84; border-color: var(--teal); color: #fff;
+}
+.with-back .skin-btn.using { background: #35d7b433; border-color: var(--teal); color: #a5f8e8; }
+.with-back :is(.read-btn, .reset-pos) { background: #0c4a5c; color: #e6fbff; border: 1px solid #a9e0ee55; box-shadow: none; }
+.with-back .hint-btn { background: #3f3a2ce8; color: #ffe2a0; border-color: var(--gold); }
+.with-back .back-fab, .with-back .mute { background: #052039ed; border: 1px solid #b9eeff66; }
+.with-back .back-arrow { background: var(--gold); color: #102a3c; }
+
+/* 说明、输入、列表 */
+.with-back .name-field input { background: #041c2fcc; color: #fff; border: 2px solid #a9e0ee4d; }
+.with-back :is(.daily-note, .global-rank) { background: #64f7de1a; }
+.with-back .daily-note b, .with-back .guide-steps b { color: var(--gold); }
+.with-back .guide-steps li { border: 2px solid #ffffff1c; border-left: 8px solid var(--line); }
+.with-back .guide-steps li.on { background: linear-gradient(150deg, #6b5426f7, #3a3a3ff7); border-color: var(--gold); border-left-color: var(--line); }
+.with-back .guide-steps li.wait { opacity: .5; }
+.with-back .rule { color: #fff; border: 1px solid #ffffff2b; box-shadow: 0 4px 14px #00112d3d; }
+.with-back .rule.precise { background: #0a6b5ff0; }
+.with-back .rule:is(.rough, .event) { background: #7a5a1cf0; }
+.with-back .rule.missed { background: #84352ff0; }
+.with-back .rule:is(.combo, .work) { background: #8a4a20f0; }
+.with-back .rule.late { background: #6a3560f0; }
+.with-back .hc-icon.limit { color: #0a1726; }
+.with-back .hc-icon.go { background: #0c8c84; }
+.with-back .debrief strong { color: var(--teal); }
+.with-back .slider input { accent-color: var(--teal); }
+.with-back .global-board { border-color: #64b9ff99; }
+.with-back .global-rank b { color: #9ed4ff; }
+.with-back .new-badges { border-color: var(--gold); }
+.with-back .vip-intro { background: #5c4a22f2; color: #fff0c4; border-color: var(--gold); }
+.with-back .solved { color: #7ff3d8; }
+.with-back .save-error { color: #8d2018; }
+
+/* 手册和车库 */
+.with-back :is(.badge-item, .vip-card) { background: #ffffff12; color: #a9c5d1; opacity: 1; box-shadow: none; }
+.with-back :is(.badge-item, .vip-card).on { background: linear-gradient(150deg, #7a5f28e0, #34404be0); color: #fff; box-shadow: inset 0 0 0 1px #ffce5380; }
+.with-back .badge-item small { color: inherit; }
+.with-back .badge-icon { background: #ffffff1f; }
+.with-back .badge-item:not(.on) .badge-icon { filter: saturate(.4); }
+.with-back .badge-item.on .badge-icon { background: #fff3cf; }
+.with-back .album-bar { background: #ffffff24; }
+.with-back .chip { background: #ffffff0f; color: #9dbccb; border: 1px dashed #a9e0ee4d; }
+.with-back .chip.on { background: var(--line); color: #fff; border: 1px solid #ffffff66; }
+.with-back .evo-card { border-width: 2px; }
+.with-back .evo-card.using { border-color: var(--teal); }
+.with-back .evo-card.next { border-color: var(--gold); }
+.with-back .evo-card.locked:not(.next) { background: #06213ad9; }
+.with-back .evo-stage { background: #64f7de; color: #062438; }
+.with-back .evo-arrow { color: var(--gold); text-shadow: 0 1px 4px #000; }
+.with-back .skin-preview { background: #0a86c2 url('/art/dusk.webp') 30% 78% / 260% auto; }
+.with-back .skin-preview.dim { filter: brightness(.25) saturate(.3); }
+.with-back .netmap { border: 2px solid #a9e0ee66; }
+
+/* 海报弹窗保持白底，方便看清 */
+.with-back .poster-box { color: #092b41; color-scheme: light; }
+.with-back .level-intro .start-btn { max-width: 520px; }
+.with-back .mute { display: grid; place-items: center; } .with-back .mute svg { width: 23px; height: 23px; }

@@ -9,7 +9,7 @@ export default function Document() {
       <Head>
         <meta name="description" content={DESC} />
         <meta name="keywords" content="合肥地铁,地铁游戏,开地铁,儿童游戏,小游戏,地铁冲冲冲" />
-        <meta name="theme-color" content="#1e6fd9" />
+        <meta name="theme-color" content="#052039" />
         {/* 添加到手机主屏幕后像 App 一样全屏打开 */}
         <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -20,10 +20,10 @@ export default function Document() {
         <meta property="og:type" content="website" />
         <meta property="og:title" content={TITLE} />
         <meta property="og:description" content={DESC} />
-        <meta property="og:image" content="/share.png" />
+        <meta property="og:image" content="/share.jpg" />
         <meta itemProp="name" content={TITLE} />
         <meta itemProp="description" content={DESC} />
-        <meta itemProp="image" content="/share.png" />
+        <meta itemProp="image" content="/share.jpg" />
       </Head>
       <body>
         <Main />

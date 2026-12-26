@@ -20,7 +20,7 @@ async function openCab() {
       await page.addScriptTag({ content: read("node_modules/" + pkg + "/umd/" + pkg + ".production.min.js") });
     }
     const files = ["lib/vips", "lib/lines", "lib/driving", "lib/rules", "lib/stationStories",
-      "lib/skins", "components/stationArt", "components/scene", "components/Drive"];
+      "lib/skins", "lib/scenery", "components/coverArt", "components/stationArt", "components/scene", "components/Drive"];
     const { transformSync } = require("next/dist/build/swc");
     const bundle = files.map(file => {
       const filename = file + ".js";

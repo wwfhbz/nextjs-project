@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LEVELS, transfersAt } from "../lib/lines";
 import { say, sfx, speak, setTrainAudio } from "../lib/sound";
 import { drawScene, STATION_AHEAD } from "./scene";
+import { loadCover } from "./coverArt";
+import { sceneOf, stationView, TUNNEL } from "../lib/scenery";
 import { stationArt } from "../lib/stationStories";
 import { VIPS, VIP_COINS } from "../lib/vips";
 import { START_PASSENGERS, RULES, stopOutcome, LATE_BONUS, EVENT_BONUS, EVENT_PENALTY } from "../lib/rules";
@@ -33,7 +35,7 @@ const AUTO_FF_SPEED = 10;
 const AUTO_FF_UNTIL = 250;
 // 在浏览器里用 useLayoutEffect：新画布在显示出来之前就画好，切站时不会闪一下黑屏
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
-const SCENE_PERIOD = 900; // 隧道画面的重复周期（米）：管片 3、灯 12、吊柱 10、枕木 0.9、设施 300 的公倍数
+const SCENE_PERIOD = 900; // 站间画面（高架桥 / 隧道）的重复周期（米）：护栏 3、反光 12、立柱 30、枕木 0.9、公里标 100 的公倍数
 
 const CN_NUM = "零一二三四五六七八九";
 const EN_NUM = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -126,6 +128,13 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     setChoice(0);
     setAskQuit(value);
   }
+  // 整趟车要用到的沿线风景提前下载好，换区间时不用等
+  useEffect(() => {
+    loadCover([...new Set(trip.segs.flatMap((g) => {
+      const v = sceneOf(line, g.from, g.to);
+      return [v.tunnel ? TUNNEL : v.art, stationView(line, g.from), stationView(line, g.to)];
+    }))]);
+  }, [trip, line]);
   useEffect(() => {
     if (lastPing.current !== backPing) pause(!paused.current);
     lastPing.current = backPing;
@@ -561,8 +570,8 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
         s.v = Math.max(0, Math.min(vm, s.v + a * dt));
         if (s.phase === "run") s.maxV = Math.max(s.maxV, s.v);
         s.x += s.v * dt;
-        // 画面用的位置：自动驾驶快进时隧道只按慢一点的速度滚动，不然管片、灯光会疯狂闪烁。
-        // lag = 画面落后真实位置多少米。隧道里的东西每 900 米完全重复一次，
+        // 画面用的位置：自动驾驶快进时桥上的景物只按慢一点的速度滚动，不然护栏、立柱会疯狂闪烁。
+        // lag = 画面落后真实位置多少米。桥上的东西每 900 米完全重复一次，
         // 所以 lag 每满 900 米可以悄悄减掉，画面一点也不跳；快进结束后再慢慢追上，到站前追平。
         if (auto) {
           s.lag = s.lag || 0;
