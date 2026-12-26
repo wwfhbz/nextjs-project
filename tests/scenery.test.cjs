@@ -17,7 +17,8 @@ test("每条线路都有自己的主景，也都有外景和隧道，来回方�
     st.slice(1).forEach((to, i) => assert.deepEqual(sceneOf(line, to, st[i]), scenes[i]));
     assert.equal(scenes[0].tunnel, false);
     first.add(scenes[0].art);
-    assert.ok(scenes.some((s) => s.tunnel) && scenes.filter((s) => !s.tunnel).length > scenes.length / 2);
+    if (line.suspended) assert.ok(scenes.every((s) => !s.tunnel)); // 空中单轨线全程室外
+    else assert.ok(scenes.some((s) => s.tunnel) && scenes.filter((s) => !s.tunnel).length > scenes.length / 2);
     for (const art of [...scenes.map((s) => s.art), ...st.map((n) => stationView(line, n))]) {
       assert.ok(LIGHT[art], art);
       const file = new RegExp(`\\b${art}: "(/art/[^"]+)"`).exec(source);
