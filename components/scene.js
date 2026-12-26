@@ -762,7 +762,9 @@ function drawStartSignal(c, s, X, ty, vs, bodyTop, now) {
 function drawTrain(c, W, H, s, o) {
   const { X, sc, vs, ty, wireY, line, terminal, doorsOpen } = o;
   const sk = o.skin || { body: ["#fbfcfd", "#e3e8ee", "#c9d0da", "#aeb6c2"], stripe: null, roof: "#9aa3b1", nose: 1.6, tip: 0.62, windows: "separate", wheels: "bogie", panto: "arm", led: "orange", ac: true };
-  const lift = (sk.lift || 0) * vs; // 磁悬浮、星际地铁离开轨道
+  const levitate = sk.wheels === "levitate";
+  // 磁悬浮、星际地铁离开轨道；磁悬浮列车还会轻轻上下浮动
+  const lift = (sk.lift || 0) * vs + (levitate ? Math.sin((typeof performance !== "undefined" ? performance.now() : 0) / 420) * 0.04 * vs : 0);
   const bodyTop = o.bodyTop - lift, bodyBot = o.bodyBot - lift;
   const carW = CAR_LEN * sc;
   const bodyH = bodyBot - bodyTop;
@@ -828,7 +830,7 @@ function drawTrain(c, W, H, s, o) {
     c.closePath();
     const bg = c.createLinearGradient(0, bodyTop, 0, bodyBot);
     bg.addColorStop(0, sk.body[0]); bg.addColorStop(0.45, sk.body[1]); bg.addColorStop(0.8, sk.body[2]); bg.addColorStop(1, sk.body[3]);
-    if (sk.glow && (sk.wheels === "maglev" || sk.wheels === "hover")) { c.shadowColor = sk.glow; c.shadowBlur = 14; }
+    if (sk.glow && (sk.wheels === "maglev" || sk.wheels === "hover" || levitate)) { c.shadowColor = sk.glow; c.shadowBlur = 14; }
     c.fillStyle = bg;
     c.fill();
     c.shadowBlur = 0;
@@ -1085,6 +1087,43 @@ function drawTrain(c, W, H, s, o) {
         c.fillRect(x0 + (rear ? nose * 0.3 : 0), bodyBot - 1, carW - (front ? nose * 0.3 : 0) - (rear ? nose * 0.3 : 0), (ty - bodyBot) * 0.6);
         c.fillStyle = sk.glow;
         c.fillRect(x0 + (rear ? nose * 0.3 : 0), bodyBot + (ty - bodyBot) * 0.6 - 2, carW - (front ? nose * 0.3 : 0) - (rear ? nose * 0.3 : 0), 2);
+      }
+    } else if (levitate) {
+      // 磁悬浮列车：车底是一排悬浮架（电磁铁），和轨道之间留一道发光的磁隙——整列车都浮在轨道上
+      const pulse = 0.6 + 0.4 * Math.sin(now / 140 + i * 0.9);
+      const a = x0 + (rear ? nose * 0.35 : 2), b = x1 - (front ? nose * 0.35 : 2);
+      const skidBot = ty - 0.52 * vs; // 悬浮架底部，离轨面还有一道缝
+      // 轨道上的影子：车浮起来，影子淡淡地落在轨面上
+      c.fillStyle = "rgba(0,0,0,.28)";
+      c.beginPath(); c.ellipse((a + b) / 2, ty + 0.05 * vs, (b - a) / 2, 0.12 * vs, 0, 0, 7); c.fill();
+      // 车底裙边
+      c.fillStyle = sk.body[3];
+      c.fillRect(a, bodyBot - 2, b - a, 0.2 * vs);
+      // 悬浮架：每节车 4 个，深灰色电磁铁，底面一条亮蓝色
+      const n = 4, gap = 0.5 * sc, mw = (b - a - gap * (n + 1)) / n;
+      for (let k = 0; k < n; k++) {
+        const mx = a + gap + k * (mw + gap);
+        const mg = c.createLinearGradient(0, bodyBot, 0, skidBot);
+        mg.addColorStop(0, "#4b5563"); mg.addColorStop(1, "#1f2937");
+        c.fillStyle = mg;
+        roundRect(c, mx, bodyBot + 0.1 * vs, mw, skidBot - bodyBot - 0.1 * vs, 4); c.fill();
+        c.fillStyle = rgba(sk.glow, 0.95);
+        c.fillRect(mx + 2, skidBot - 2.5, mw - 4, 2.5);
+        // 磁隙：悬浮架和轨道之间发光，中间有一闪一闪的磁力线
+        const fg = c.createLinearGradient(0, skidBot, 0, ty);
+        fg.addColorStop(0, rgba(sk.glow, 0.9 * pulse)); fg.addColorStop(0.55, rgba(sk.glow, 0.35 * pulse)); fg.addColorStop(1, rgba(sk.glow, 0.75 * pulse));
+        c.fillStyle = fg;
+        c.fillRect(mx + 3, skidBot, mw - 6, ty - skidBot - 1);
+        c.strokeStyle = rgba("#ffffff", 0.9 * pulse);
+        c.lineWidth = 1.5;
+        const waves = Math.max(2, Math.round(mw / (1.4 * sc)));
+        for (let w = 0; w < waves; w++) {
+          const wx = mx + (w + 0.5) * (mw / waves), ph = Math.sin(now / 90 + w * 1.7 + k + i) * 0.5 + 0.5;
+          c.beginPath();
+          c.moveTo(wx, skidBot + 1);
+          c.quadraticCurveTo(wx + (ph - 0.5) * 0.6 * sc, (skidBot + ty) / 2, wx, ty - 2);
+          c.stroke();
+        }
       }
     } else {
       // 磁悬浮 / 悬浮：没有车轮，车底一条发光带
