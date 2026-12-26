@@ -5,7 +5,10 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "python3 -m http.server 3102 --bind 127.0.0.1 --directory out",
+    "test:play": "node tests/play.cjs",
+    "check": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
     "@fontsource/zcool-kuaile": "5",
@@ -13,5 +16,8 @@
     "qrcode": "1.5.4",
     "react": "18.x",
     "react-dom": "18.x"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
   }
 }
