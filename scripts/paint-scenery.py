@@ -499,7 +499,94 @@ def tunnel(p):  # 隧道：一环环管片、暖黄的灯、墙上的电缆和�
         p.quad_shade(x + 6 * S, 536 * S, x + 40 * S, 550 * S, "#7ff0a8", "#25b868"); p.glow((x + 23 * S) / S, 543, 34, "#5cf0a0", .35)
 
 
-SCENES = dict(tunnel=tunnel, chaohu=chaohu, shushan=shushan, fields=fields, swan=swan, autumn=autumn, night=night, blossom=blossom)
+def guanggu(p):  # 空中单轨线·武汉光谷：青山环抱的科技城，玻璃高楼之间是大片绿地
+    p.sky(["#0a74c0", "#36a4de", "#94d6ee", "#e2f5ee"], 500)
+    p.bank(560, 210, 1.15, DAY_CLOUD); p.cloud("big", 1080, 195, 1.0, DAY_CLOUD, True); p.wisps(16, 300, 430, DAY_CLOUD)
+    x = np.arange(W) / S; r = p.r
+    bump = lambda cx, w, h: h * np.exp(-(((x - cx + 826) % 1652 - 826) / w) ** 2)
+    p.ridge(452, 16, 280, "#86b4d0", "#cfe6e4", 70)
+    hills = 512 - sum(bump(120 + i * 184, 74, 44 + 26 * ((i * 5) % 4) / 3) for i in range(9)) + 5 * p.noise(80 * S)   # 九座连在一起的山头
+    p.forest(hills, 566, 8, ["#256a5c", "#3f9468", "#83c472", "#d3ea94"], "#94c8c6")
+    for x0, w, h in ((90, 46, 120), (142, 38, 168), (186, 52, 96), (560, 44, 132), (612, 54, 92), (980, 50, 150), (1036, 40, 196), (1082, 56, 118), (1420, 48, 136), (1474, 40, 88)): p.facade(x0, 590, w, h, "#e6f3f8", "#6c97b8", "#4d9cc6", top=1)
+    for x0 in (300, 720, 1200):                                        # 白色流线形的科技馆
+        p.dab(x0 * S, 586 * S, 74 * S, 34 * S, 0, rgb("#7fa3ba")); p.dab(x0 * S, 582 * S, 74 * S, 32 * S, 0, rgb("#f7fbfd")); p.dab((x0 + 12) * S, 590 * S, 58 * S, 22 * S, 0, rgb("#5fb0d2")); p.dab((x0 + 16) * S, 595 * S, 54 * S, 20 * S, 0, rgb("#3c87b0"))
+    p.treeline(592, 15, ["#14523f", "#2d8a50", "#76c25e", "#dcee86"], 1.2)
+    p.ground(606, 690, ["#a5db68", "#63b552", "#2f8649"], 4200)
+    for x0, h in ((40, 84), (250, 70), (420, 92), (660, 76), (880, 96), (1150, 80), (1340, 90), (1560, 74)): p.tree(x0, 634, h, ["#14523f", "#2d8a50", "#76c25e", "#e4f294"])
+    p.treeline(676, 26, ["#0e4337", "#207447", "#5bb050", "#c8e76e"], .6, wave=8)
+
+
+def shonan(p):  # 空中单轨线·湘南海岸：远处雪顶的富士山，海上的江之岛和灯塔
+    c = ["#9a93c4", "#e8b3b6", "#ffe0c4", "#fffaf0"]; r = p.r
+    p.sky(["#1c7fc0", "#5fb3da", "#cfe0ea", "#ffd9bd"], 520)
+    p.glow(1330, 470, 300, "#ffdca8", .55)
+    p.bank(1040, 200, 1.05, c); p.cloud("big", 60, 160, .8, c, True); p.wisps(18, 330, 460, c)
+    fx, top, base = 640, 262, 506                                       # 富士山：两条往外撇的弧线
+    t = np.linspace(0, 1, 40); half = 34 + 400 * t ** 1.55
+    ys = top + (base - top) * t
+    p.poly(np.concatenate([np.stack([(fx - half) * S, ys * S], 1), np.stack([(fx + half * 1.05) * S, ys * S], 1)[::-1]]), "#7f9cc8")
+    p.poly(np.concatenate([np.stack([(fx + 10 + half * .1) * S, ys * S], 1), np.stack([(fx + half * 1.05) * S, ys * S], 1)[::-1]]), "#7390be")
+    snow = t < .5; edge = [(fx - half[snow][-1] + i * 2 * half[snow][-1] / 14, ys[snow][-1] + (r.uniform(16, 34) if i % 2 else 0)) for i in range(15)]
+    p.poly([((fx - a) * S, y * S) for a, y in zip(half[snow], ys[snow])] + [(a * S, b * S) for a, b in edge] + [((fx + a * 1.05) * S, y * S) for a, y in zip(half[snow][::-1], ys[snow][::-1])], "#fffdf8")
+    p.poly([((fx + 8) * S, (top + 2) * S), ((fx + 34) * S, top * S)] + [((fx + a * 1.03) * S, y * S) for a, y in zip(half[snow], ys[snow])] + [((fx + 76) * S, (ys[snow][-1] - 2) * S), ((fx + 46) * S, (ys[snow][-1] - 20) * S)], "#dbe5f4")
+    for _ in range(420):                                                # 山坡笔触
+        k = r.uniform(.5, 1); y = top + (base - top) * k; a = r.uniform(-1, 1); hw = 34 + 400 * k ** 1.55
+        p.dab((fx + a * hw * .95) * S, y * S, r.uniform(5, 16) * S, 1.5 * S, 32 * a, mix("#7f9cc8", "#a9bfdc" if a < 0 else "#5877aa", r.uniform(.2, .7)))
+    p.ridge(498, 8, 240, "#8aa6bf", "#c8d5dc", 26)
+    p.water(512, 640, ["#bfd9e4", "#4fa3c4", "#1f6f9c"], "#fffaf0", 420, .4)
+    ix = 1260; x = np.arange(W) / S                                      # 江之岛：海里一座绿树覆盖的小岛
+    isl = 700 - 0 * x; d = np.abs((x - ix + 826) % 1652 - 826); m = d < 170; isl[m] = 546 - 74 * (1 - (d[m] / 170) ** 2) ** .7 - 6 * np.sin(x[m] / 13)
+    lx, ly = ix + 30, 478                                               # 岛上的灯塔（展望台）
+    p.poly([((lx - 5) * S, ly * S), ((lx - 2.5) * S, (ly - 58) * S), ((lx + 2.5) * S, (ly - 58) * S), ((lx + 5) * S, ly * S)], "#f4f7fa"); p.poly([((lx - 13) * S, (ly - 58) * S), ((lx + 13) * S, (ly - 58) * S), ((lx + 9) * S, (ly - 48) * S), ((lx - 9) * S, (ly - 48) * S)], "#dfe7ee"); p.poly([((lx - 7) * S, (ly - 70) * S), ((lx + 7) * S, (ly - 70) * S), ((lx + 7) * S, (ly - 58) * S), ((lx - 7) * S, (ly - 58) * S)], "#7fc0dc")
+    p.forest(np.where(m, isl, 548), 548, 8, ["#1c5a4a", "#35875a", "#76b862", "#d5e58c"], relief=.2)
+    p.poly([((ix - 170) * S, 545 * S), ((ix + 170) * S, 545 * S), ((ix + 150) * S, 554 * S), ((ix - 150) * S, 554 * S)], "#c9b08c")
+    p.poly([((ix - 470) * S, 552 * S), ((ix - 150) * S, 541 * S), ((ix - 150) * S, 545 * S), ((ix - 470) * S, 558 * S)], "#f2ebe0")     # 通往小岛的大桥
+    for i in range(12): bx = ix - 460 + i * 27; p.poly([(bx * S, (555 - i * .95) * S), ((bx + 4) * S, (555 - i * .95) * S), ((bx + 4) * S, 566 * S), (bx * S, 566 * S)], "#c9c2ba")
+    for a, y, h in ((180, 560, 30), (260, 574, 40), (420, 556, 24), (900, 584, 46), (1540, 566, 34)): p.boat(a, y, h, ("#ffffff", "#f3c7a8"), "#38597a")
+    p.ground(626, 690, ["#f3e3bd", "#e6cd98", "#cfae78"], 1500, .5, "#fffaf0")
+    for x0, w, h in ((60, 70, 44), (150, 56, 36), (380, 76, 48), (470, 58, 38), (760, 72, 46), (850, 54, 36), (1080, 70, 42), (1480, 74, 46)):   # 海边人家
+        p.quad_shade(x0 * S, (664 - h * .6) * S, (x0 + w) * S, 668 * S, "#fffaf0", "#d8cfca")
+        roof = ["#4f6f94", "#b5654a", "#5d8078"][x0 % 3]
+        p.poly([((x0 - 6) * S, (665 - h * .6) * S), ((x0 + w * .2) * S, (664 - h) * S), ((x0 + w * .8) * S, (664 - h) * S), ((x0 + w + 6) * S, (665 - h * .6) * S)], roof)
+        for i in range(3): a = x0 + w * (.14 + i * .29); p.poly([(a * S, (666 - h * .45) * S), ((a + w * .16) * S, (666 - h * .45) * S), ((a + w * .16) * S, (666 - h * .18) * S), (a * S, (666 - h * .18) * S)], "#7fb4d0")
+    for x0, h in ((20, 96), (320, 110), (560, 88), (690, 104), (980, 98), (1190, 90), (1400, 108), (1600, 92)): p.tree(x0, 680, h, ["#123f3a", "#1f6a4e", "#4f9d5c", "#b9d678"], "#6b4a38")
+    p.treeline(684, 17, ["#164a40", "#2c7c50", "#73b65c", "#d8e88a"], .8, wave=5)
+
+
+def wupper(p):  # 空中单轨线·德国伍珀塔尔：河谷里的小城，红瓦尖顶、木筋房、教堂和一条小河
+    c = ["#93a3c0", "#d9cfd0", "#fff0d2", "#fffdf6"]; r = p.r
+    p.sky(["#2a86b8", "#6fb9d6", "#d3e6e2", "#ffe6b4"], 500)
+    p.cloud("big", 420, 180, 1.1, c); p.bank(1180, 220, 1.0, c); p.wisps(18, 280, 430, c)
+    p.ridge(446, 24, 330, "#8fb2c4", "#d6e2d4", 80)
+    line = 470 + 26 * p.noise(300 * S) + 5 * p.noise(50 * S)
+    p.forest(line, 570, 9, ["#2c5b3f", "#5b8f45", "#b0b04c", "#f0d878"], "#c3d3b4", relief=.45)
+    walls = ["#fff4dc", "#f6dcb4", "#f3cfc0", "#dfe8e6", "#fbe7a6"]; roofs = ["#b5452f", "#9c3a2c", "#c9603c", "#6a4a48"]
+    def house(x0, gy, w, h, k):
+        wl = walls[k % 5]; rf = roofs[(k * 3) % 4]
+        p.quad_shade(x0 * S, (gy - h) * S, (x0 + w) * S, gy * S, wl, mix(wl, "#7a7f96", .38))
+        p.poly([((x0 - 3) * S, (gy - h + 1) * S), ((x0 + w / 2) * S, (gy - h - w * .72) * S), ((x0 + w + 3) * S, (gy - h + 1) * S)], rf)
+        p.poly([((x0 + w / 2) * S, (gy - h - w * .72) * S), ((x0 + w + 3) * S, (gy - h + 1) * S), ((x0 + w * .72) * S, (gy - h + 1) * S)], mix(rf, "#2a2038", .3))
+        if k % 2 == 0:                                                   # 木筋房：深色木条
+            for q in (0, .33, .66, .96): p.poly([((x0 + w * q) * S, (gy - h) * S), ((x0 + w * q + 2) * S, (gy - h) * S), ((x0 + w * q + 2) * S, gy * S), ((x0 + w * q) * S, gy * S)], "#6a4632")
+            for q in (0, .36, .72): p.poly([(x0 * S, (gy - h + h * q) * S), ((x0 + w) * S, (gy - h + h * q) * S), ((x0 + w) * S, (gy - h + h * q + 2) * S), (x0 * S, (gy - h + h * q + 2) * S)], "#6a4632")
+        for a in range(3):
+            for b in range(2):
+                q = x0 + w * (.12 + a * .3); y = gy - h * (.86 - b * .38)
+                p.poly([(q * S, y * S), ((q + w * .15) * S, y * S), ((q + w * .15) * S, (y + h * .2) * S), (q * S, (y + h * .2) * S)], "#ffe9a6" if r.uniform() < .2 else "#5f87a0")
+        p.poly([((x0 + w * .42) * S, (gy - h - w * .3) * S), ((x0 + w * .58) * S, (gy - h - w * .3) * S), ((x0 + w * .58) * S, (gy - h - w * .12) * S), ((x0 + w * .42) * S, (gy - h - w * .12) * S)], "#5f87a0")
+    for i, x0 in enumerate(np.arange(0, 1652, 46)): house(x0 + r.uniform(-5, 5), 584, r.uniform(34, 44), r.uniform(30, 48), i + 1)
+    for cx, k in ((330, 1.0), (1240, .85)):                               # 教堂尖塔
+        p.facade(cx, 594, 34 * k, 120 * k, "#efe0c4", "#93887e", "#5a7488", rows=5, cols_=2)
+        g = 594 - 120 * k; p.poly([((cx - 4) * S, g * S), ((cx + 17 * k) * S, (g - 96 * k) * S), ((cx + 34 * k + 4) * S, g * S)], "#4f8f86"); p.poly([((cx + 17 * k) * S, (g - 96 * k) * S), ((cx + 34 * k + 4) * S, g * S), ((cx + 22 * k) * S, g * S)], "#35675f")
+    for i, x0 in enumerate(np.arange(20, 1652, 68)):
+        house(x0 + r.uniform(-6, 6), 612, r.uniform(48, 60), r.uniform(44, 62), i)
+    p.treeline(612, 11, ["#28533a", "#4f8a45", "#a3b550", "#ecdc80"], .8, wave=3)
+    p.quad_shade(0, 616 * S, W - 1, 628 * S, "#d8c3a2", "#8d7c72")          # 石头河岸
+    p.water(628, 690, ["#b9cfae", "#5b9a92", "#2a6a70"], "#fff3cf", 320, .8)
+    for x0 in (90, 520, 900, 1430): p.crown(x0 * S, 694 * S, 40 * S, ["#28533a", "#4f8a45", "#a3b550", "#ecdc80"], 90, leaf=.14); p.crown((x0 + 50) * S, 700 * S, 32 * S, ["#28533a", "#4f8a45", "#a3b550", "#ecdc80"], 70, leaf=.15)
+
+
+SCENES = dict(tunnel=tunnel, chaohu=chaohu, shushan=shushan, fields=fields, swan=swan, autumn=autumn, night=night, blossom=blossom, guanggu=guanggu, shonan=shonan, wupper=wupper)
 
 if __name__ == "__main__":
     for i, (name, fn) in enumerate(SCENES.items()):
