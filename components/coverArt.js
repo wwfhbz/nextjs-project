@@ -4,12 +4,14 @@ export const ART = {
   dusk: "/art/dusk.webp", day: "/art/day.webp", nightSky: "/art/night.webp", swan: "/art/dusk.webp",
   chaohu: "/art/line/chaohu.webp", shushan: "/art/line/shushan.webp", fields: "/art/line/fields.webp",
   autumn: "/art/line/autumn.webp", night: "/art/line/night.webp", blossom: "/art/line/blossom.webp", tunnel: "/art/line/tunnel.webp",
+  guanggu: "/art/line/guanggu.webp", shonan: "/art/line/shonan.webp", wupper: "/art/line/wupper.webp", // 空中单轨线
 };
 // 画的最顶上一行的颜色（画面更高时往上接着涂）和地平线附近的颜色（画还没下载好时用）
 const TONE = {
   dusk: ["#006b8c", "#ffb27d"], swan: ["#006b8c", "#ffb27d"], day: ["#0a86c2", "#d8eef6"], nightSky: ["#1d2d55", "#3c4a80"],
   chaohu: ["#1681ba", "#f1bd94"], shushan: ["#0069bc", "#bfe6ea"], fields: ["#0174c6", "#f3e9c0"], autumn: ["#1376a4", "#f0c080"],
   night: ["#050e3b", "#60539d"], blossom: ["#1687d4", "#f4d3de"], tunnel: ["#0a1a2a", "#33485a"],
+  guanggu: ["#0175c9", "#d5eef0"], shonan: ["#1380c7", "#ffdcc0"], wupper: ["#2187bd", "#f6e2b4"],
 };
 export const ART_W = 1652, ART_H = 688;
 export const ART_SKY = 452; // 这一行以上只有天空和云（再往下是楼）

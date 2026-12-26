@@ -114,3 +114,9 @@
 .with-back .poster-box { color: #092b41; color-scheme: light; }
 .with-back .level-intro .start-btn { max-width: 520px; }
 .with-back .mute { display: grid; place-items: center; } .with-back .mute svg { width: 23px; height: 23px; }
+
+/* 空中单轨线：线路卡和线路页里放一张专用列车 */
+.lc-tag { display: block; margin-top: 6px; font-size: 13px; font-weight: 700; color: #ffd27a; }
+.line-card.sky .skin-preview { margin: 6px 0 0; max-width: 360px; }
+.sky-intro .skin-preview { max-width: 420px; margin: 0 auto 8px; }
+.line-card.sky { grid-column: 1 / -1; }

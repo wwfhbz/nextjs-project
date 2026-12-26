@@ -14,10 +14,10 @@ test("暂时性启动失败可恢复，连续失败和断言错误必停",async 
   assert.equal(attempts,1);
 });
 
-test("七线正反向全部练习区间可互换，无随机事件与临时限速",async ()=>{
+test("全部线路正反向全部练习区间可互换，无随机事件与临时限速",async ()=>{
   const { practiceTrip }=await import("../lib/practice.js");
-  const { LINES }=await import("../lib/lines.js");
-  for(const line of LINES) for(const [index] of line.stations.entries()) for(const dir of [1,-1]) {
+  const { ALL_LINES }=await import("../lib/lines.js");
+  for(const line of ALL_LINES) for(const [index] of line.stations.entries()) for(const dir of [1,-1]) {
     const trip=practiceTrip(line,index,dir), segment=trip.segs[0];
     assert.ok(segment.len>0 && segment.from && segment.to);
     assert.ok(!segment.vip && !segment.late && !segment.limit && !segment.event);

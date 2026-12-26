@@ -91,6 +91,7 @@ test("全业务字段往返，备份与导入只涉及主进度", async (t) => {
   assert.equal(m.saveLevel(1, 1, 20).coins, 0);
   assert.equal(m.saveEscort("s1", 3, 20).newCard, true);
   m.saveLinePos(1, 25, 1);
+  m.saveLinePos("sky", 4, -1);
   const text = m.exportProgress();
   const p = JSON.parse(text);
   assert.deepEqual(p, {
@@ -99,7 +100,7 @@ test("全业务字段往返，备份与导入只涉及主进度", async (t) => {
     unlocked: ["first", "perfect", "skin1"], coins: 150, evo: 1, skin: "vintage",
     maxCombo: 1, lateWaits: 1, ontime: 1, perfectStarts: 1, eventsOk: 1,
     levels: { 1: 2 }, vipCards: { student: 1 }, escorts: 1, escort: { s1: 3 },
-    escortCards: ["s1"], linePos: { 1: { index: 25, dir: 1 } },
+    escortCards: ["s1"], linePos: { 1: { index: 25, dir: 1 }, sky: { index: 4, dir: -1 } },
   });
   assert.equal(data.get(BACKUP), text);
   m.clearLinePos(1);

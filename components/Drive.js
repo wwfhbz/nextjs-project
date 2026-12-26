@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LEVELS, transfersAt } from "../lib/lines";
+import { LEVELS, badgeOf, transfersAt } from "../lib/lines";
 import { say, sfx, speak, setTrainAudio } from "../lib/sound";
 import { drawScene, STATION_AHEAD } from "./scene";
 import { loadCover } from "./coverArt";
@@ -62,12 +62,12 @@ function departCall(to, terminal, tr, courtesy) {
   ];
   return { zh, en };
 }
-function arriveCall(to, terminal, tr, door) {
+function arriveCall(to, terminal, tr, door, line) {
   const side = door === "左" ? "left" : "right";
   if (to === terminal) {
     return {
       zh: `终点站${to}到了，请带好随身物品，从列车前进方向${door}侧车门下车。` +
-        `${tr.length ? "本站可换乘" + cnTransfer(tr) + "。" : ""}感谢您乘坐合肥轨道交通。`,
+        `${tr.length ? "本站可换乘" + cnTransfer(tr) + "。" : ""}感谢您乘坐${line.suspended ? line.name : "合肥轨道交通"}。`,
       en: [
         "We are arriving at the terminal station,", stn(to),
         `. Please take all your belongings and leave from the ${side} side.`, ...enTransferPart(tr),
@@ -245,7 +245,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
     }
     if (auto) { releaseAll(); openDoors(); return; }
     sfx.chime();
-    if (!s.called) announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
+    if (!s.called) announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door, line));
     releaseAll();
     openDoors();
   }
@@ -610,7 +610,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
               const tr = transfersAt(seg.to, line.id);
               announce({ zh: `${seg.to}到了${tr.length ? "，可换乘" + cnTransfer(tr) : ""}`, en: null });
             }
-            else announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door));
+            else announce(arriveCall(seg.to, trip.terminal, transfersAt(seg.to, line.id), seg.door, line));
           }
           if (remain < -lv.tol) { s.phase = "missed"; setPhase("missed"); }
           else if (s.v === 0) {
@@ -751,7 +751,7 @@ export default function Drive({ line, trip, player, onFinish, onQuit, backPing =
   return (
     <div className="drive cab" style={{ "--line": line.color }}>
       <header className="cab-head">
-        <span className="cab-line">{line.id}</span>
+        <span className="cab-line">{badgeOf(line)}</span>
         <div className="cab-direction"><small>{line.name} · {lv.label}</small><strong>开往 {trip.terminal}</strong></div>
         <div className="cab-route">
           <span>{seg.from}</span>

@@ -3,6 +3,8 @@ import { drawStationArt } from "./stationArt";
 import { LIGHT, TUNNEL, sceneOf, stationView } from "../lib/scenery";
 import { ART_H, ART_W, coverReady, coverStrip, loadCover } from "./coverArt";
 import { VIPS } from "../lib/vips";
+import { badgeOf } from "../lib/lines";
+import { SKY_TRAIN } from "../lib/skins";
 
 // 坐标：水平方向以“米”为单位沿轨道，车头位置 = s.x；垂直方向按车高 3.8 米缩放
 
@@ -66,7 +68,7 @@ function pidsBody(c, px, ceil, y, fsz, info, terminal, line, now) {
   c.beginPath(); c.arc(L + fsz * 0.55, y1, fsz * 0.55, 0, 7); c.fill();
   c.fillStyle = "#fff"; c.textAlign = "center";
   c.font = `900 ${fsz * 0.75}px sans-serif`;
-  T(c, String(line.id), L + fsz * 0.55, y1 + 1);
+  T(c, badgeOf(line), L + fsz * 0.55, y1 + 1);
   // 先量右边状态有多宽，左边“开往”再用剩下的地方，两段字不会叠在一起
   const statusFont = `900 ${fsz * 1.05}px "PingFang SC","Microsoft YaHei",sans-serif`;
   c.font = statusFont;
@@ -163,7 +165,9 @@ export function drawScene(c, W, H, s, o) {
 }
 
 function drawSceneInner(c, W, H, s, o) {
-  const { seg, line, terminal, doorsOpen, skin } = o;
+  const { seg, line, terminal, doorsOpen } = o;
+  const sky = !!line.suspended; // 空中单轨线：轨道梁在头顶，车挂在下面
+  const skin = sky ? SKY_TRAIN : o.skin;
   // 每米像素：横向尽量拉长车厢，接近真实比例
   // 竖屏（手机）时画面更高，放大一些，列车不至于太小
   // 画面比例只看宽度：面板高度、浏览器地址栏怎么变，画面都不会放大缩小
@@ -177,6 +181,8 @@ function drawSceneInner(c, W, H, s, o) {
   const bodyBot = ty - 0.95 * vs; // 车体底部（地板）
   const bodyTop = bodyBot - 2.95 * vs; // 车顶
   const wireY = bodyTop - 0.85 * vs; // 接触网
+  const beamTop = bodyTop - BEAM[0] * vs; // 轨道梁上沿
+  const roadY = sky ? beamTop : ty; // 施工人员、限速牌站在哪里：钢轨边，或者轨道梁上面
   const now = typeof performance !== "undefined" ? performance.now() : 0;
   const atStation = [0, seg.len].map((mark) => {
     const a = X(mark - PLATFORM_LEN), b = X(mark + 4);
@@ -191,20 +197,20 @@ function drawSceneInner(c, W, H, s, o) {
   const views = [seg.from, seg.to].map((n) => stationView(line, n));
   loadCover(["dusk", "day", "nightSky", env.tunnel ? TUNNEL : env.art, ...views]);
   const G = { X, sc, vs, ty, bodyTop, wireY, headX, art: env.art, color: line.color };
-  if (env.tunnel) drawTunnel(c, W, H, s, G); else drawViaduct(c, W, H, s, G);
+  if (env.tunnel) drawTunnel(c, W, H, s, G, sky); else if (sky) drawSkyway(c, W, H, s, G); else drawViaduct(c, W, H, s, G);
 
   // ---------- 车站：站厅比站台长，车头前面还要开一段才出站 ----------
   atStation.forEach(({ mark, wa, wb, onWall, name }) => {
     if (!onWall) return;
     // 墙高固定（按车的大小算），画面再高也不会把壁画、时钟放大；多出来的上方是深色吊顶
-    const top = 0, ceil = Math.max(H * 0.075, bodyTop - 8 * vs);
+    const top = 0, ceil = Math.max(H * 0.075, bodyTop - (sky ? 10 : 8) * vs);
     const g = c.createLinearGradient(0, top, 0, ty);
     g.addColorStop(0, "#f7f9fc");
     g.addColorStop(1, "#dfe6ef");
     c.fillStyle = g;
     c.fillRect(wa, ceil, wb - wa, ty - ceil);
     // 站台墙上的壁画：每一站一幅不同的风景（站名由来、当地特色），见 components/stationArt.js
-    const R = { a: wa, b: wb, top: ceil, bot: bodyTop - 0.25 * vs };
+    const R = { a: wa, b: wb, top: ceil, bot: sky ? beamTop : bodyTop - 0.25 * vs };
     if (R.bot - R.top > 20) {
       drawStationArt(c, name, R, X, mark - PLATFORM_LEN - STATION_BEHIND, mark + STATION_AHEAD, mark, sc, now / 1000);
     }
@@ -287,7 +293,7 @@ function drawSceneInner(c, W, H, s, o) {
     const gap = Math.max(28, (tw * 1.6) / sc);
     for (let m = mark - PLATFORM_LEN + gap * 0.6; m < mark + STATION_AHEAD - 12; m += gap) {
       // 站名牌要高过车头箭头，不能互相遮挡
-      const cx = X(m), cy = Math.min(bodyTop - 1.3 * vs, bodyTop - 0.55 * vs - 22 - fs * 0.85);
+      const cx = X(m), cy = sky ? beamTop - fs * 1.15 : Math.min(bodyTop - 1.3 * vs, bodyTop - 0.55 * vs - 22 - fs * 0.85);
       if (cx + tw < 0 || cx - tw > W) continue;
       if (Math.abs(cx - X(mark)) < tw / 2 + Math.max(30, vs * 1.4)) continue; // 别挡住“停”字牌
       c.fillStyle = "rgba(0,0,0,.18)";
@@ -301,7 +307,7 @@ function drawSceneInner(c, W, H, s, o) {
       c.fill();
       c.fillStyle = "#fff";
       c.font = `900 ${fs * 0.72}px sans-serif`;
-      T(c, String(line.id), cx - tw / 2 + fs * 0.95, cy + 1);
+      T(c, badgeOf(line), cx - tw / 2 + fs * 0.95, cy + 1);
       c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
       T(c, name, cx + fs * 0.5, cy + 1);
     }
@@ -319,6 +325,8 @@ function drawSceneInner(c, W, H, s, o) {
     });
   });
 
+  if (sky) drawBeam(c, W, H, s, { X, sc, vs, ty, bodyTop, headX, atStation, tunnel: env.tunnel });
+  else {
   // ---------- 接触网 ----------
   c.strokeStyle = "#1c3145";
   c.lineWidth = Math.max(1.5, vs * 0.05);
@@ -349,6 +357,7 @@ function drawSceneInner(c, W, H, s, o) {
     ng.addColorStop(0, "#ffe0a8"); ng.addColorStop(0.45, "#e98a45"); ng.addColorStop(1, "#4b3037");
     c.fillStyle = ng; c.fillRect(0, near - 2, W, 7);
   }
+  }
 
   // ---------- 限速牌 ----------
   if (seg.limit) {
@@ -356,9 +365,9 @@ function drawSceneInner(c, W, H, s, o) {
       const px = X(m);
       if (px < -40 || px > W + 40) return;
       const r = clamp(vs * 0.55, 13, 26);
-      const cy = bodyTop - 1.05 * vs;
+      const cy = sky ? roadY - 0.9 * vs : bodyTop - 1.05 * vs;
       c.fillStyle = "#9aa3b5";
-      c.fillRect(px - 2, cy, 4, ty - cy);
+      c.fillRect(px - 2, cy, 4, roadY - cy);
       c.beginPath(); c.arc(px, cy, r, 0, 7);
       c.fillStyle = "#fff"; c.fill();
       c.lineWidth = r * 0.24; c.strokeStyle = col; c.stroke();
@@ -374,7 +383,7 @@ function drawSceneInner(c, W, H, s, o) {
   if (zone) {
     const a = X(zone.from), b = X(zone.to);
     if (b > -40 && a < W + 40) {
-      const top = ty - 0.75 * vs, h = 0.55 * vs, stripe = Math.max(8, 0.5 * sc);
+      const top = roadY - (sky ? 0.55 : 0.75) * vs, h = 0.55 * vs, stripe = Math.max(8, 0.5 * sc);
       c.save();
       c.beginPath(); c.rect(a, top, b - a, h); c.clip();
       for (let x = a - h; x < b + h; x += stripe * 2) {
@@ -388,8 +397,8 @@ function drawSceneInner(c, W, H, s, o) {
       c.globalCompositeOperation = "source-over";
       [[zone.from, String(zone.kmh), "#e53935"], [zone.to, "解除", "#43a047"]].forEach(([m, txt, col]) => {
         const px = X(m);
-        const r = clamp(vs * 0.55, 13, 26), cy = bodyTop - 1.05 * vs;
-        c.fillStyle = "#9aa3b5"; c.fillRect(px - 2, cy, 4, ty - cy);
+        const r = clamp(vs * 0.55, 13, 26), cy = sky ? roadY - 0.9 * vs : bodyTop - 1.05 * vs;
+        c.fillStyle = "#9aa3b5"; c.fillRect(px - 2, cy, 4, roadY - cy);
         c.beginPath(); c.arc(px, cy, r, 0, 7); c.fillStyle = "#fff"; c.fill();
         c.lineWidth = r * 0.24; c.strokeStyle = col; c.stroke();
         c.fillStyle = "#1d2433"; c.font = `900 ${r * (txt.length > 2 ? 0.62 : 0.85)}px sans-serif`;
@@ -410,7 +419,7 @@ function drawSceneInner(c, W, H, s, o) {
     [0, 2.2].forEach((dm, k) => {
       const px = X(base + dm);
       if (px < -40 || px > W + 40) return;
-      const hgt = clamp(vs * 1.6, 28, 90), foot = ty - 0.05 * vs;
+      const hgt = clamp(vs * 1.6, 28, 90), foot = roadY - 0.02 * vs;
       person(c, px, foot, hgt, { body: "#f97316", legs: "#1e3a8a", hair: "#facc15" });
       c.fillStyle = "#fde047"; // 反光条
       c.fillRect(px - hgt * 0.13, foot - hgt * 0.5, hgt * 0.26, hgt * 0.05);
@@ -423,7 +432,7 @@ function drawSceneInner(c, W, H, s, o) {
   }
 
   // 车底阴影
-  {
+  if (!sky) {
     const x0 = X(s.x - TRAIN_LEN), x1 = X(s.x);
     const sh = c.createLinearGradient(0, ty - 0.15 * vs, 0, ty + 0.5 * vs);
     sh.addColorStop(0, "rgba(0,0,0,.45)"); sh.addColorStop(1, "rgba(0,0,0,0)");
@@ -440,7 +449,7 @@ function drawSceneInner(c, W, H, s, o) {
     const lift = ((skin && skin.lift) || 0) * vs;
     // 铁轨反光：灯下的一小段钢轨发亮
     const lampGap2 = 12 * sc;
-    for (let px = -((s.x * sc) % lampGap2); px < W + lampGap2; px += lampGap2) {
+    if (!sky) for (let px = -((s.x * sc) % lampGap2); px < W + lampGap2; px += lampGap2) {
       const rg = c.createLinearGradient(px - 2 * sc, 0, px + 2 * sc, 0);
       rg.addColorStop(0, "rgba(255,255,240,0)"); rg.addColorStop(0.5, "rgba(255,255,240,.9)"); rg.addColorStop(1, "rgba(255,255,240,0)");
       c.fillStyle = rg;
@@ -654,17 +663,17 @@ function farView(s, art, wall, W, sc, x = 0) {
   return { scale, shift: (s.x / 900) * far + tw * (VIEW_START[art] ?? 0.2) + x };
 }
 // 刚开出车站时先看到画的哪一段（挑每幅画最好看的地方）
-const VIEW_START = { shushan: 0.12, chaohu: 0.08, fields: 0.02, night: 0.2, blossom: 0.02, autumn: 0.3 };
+const VIEW_START = { guanggu: 0.02, shonan: 0.12, wupper: 0.1, shushan: 0.12, chaohu: 0.08, fields: 0.02, night: 0.2, blossom: 0.02, autumn: 0.3 };
 
 // 隧道：手绘的管片墙、灯和电缆跟着列车一样快地往后退；灯带是本线路的颜色
-function drawTunnel(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, color }) {
+function drawTunnel(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, color }, sky) {
   const wall = ty - 0.42 * vs, scale = Math.max(wall / ART_H, W * 0.68 / 1000);
   const n = Math.max(1, Math.floor((900 * sc) / (ART_W * scale)));      // 900 米里铺几张（宁大勿小，顶上才不会露边）
   const k = (900 * sc) / n / ART_W;
   coverStrip(c, TUNNEL, { w: W, bottom: wall + 1, scale: k, shift: s.x * sc - headX + n * ART_W * k });
   const m0 = s.x + (0 - headX) / sc, m1 = s.x + (W - headX) / sc;
   // 线路色灯带
-  const by = bodyTop - 1.75 * vs, bh = Math.max(3, 0.16 * vs);
+  const by = bodyTop - (sky ? 2.5 : 1.75) * vs, bh = Math.max(3, 0.16 * vs);
   const gl = c.createLinearGradient(0, by - 1.1 * vs, 0, by + 1.1 * vs);
   gl.addColorStop(0, rgba(color, 0)); gl.addColorStop(0.5, rgba(color, 0.5)); gl.addColorStop(1, rgba(color, 0));
   c.fillStyle = gl; c.fillRect(0, by - 1.1 * vs, W, 2.2 * vs);
@@ -672,15 +681,20 @@ function drawTunnel(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, color })
   c.fillStyle = "rgba(255,255,255,.65)"; c.fillRect(0, by - bh / 6, W, bh / 3);
   // 刚性接触网的吊架，每 6 米一个
   c.fillStyle = "#1b2c3c";
-  for (let j = Math.floor(m0 / 6); j * 6 < m1 + 6; j++) {
+  if (!sky) for (let j = Math.floor(m0 / 6); j * 6 < m1 + 6; j++) {
     const px = X(j * 6); c.fillRect(px - 0.05 * vs, wireY - 0.5 * vs, 0.1 * vs, 0.5 * vs); c.fillRect(px - 0.3 * vs, wireY - 0.55 * vs, 0.6 * vs, 0.1 * vs);
   }
   // 疏散平台：混凝土边台 + 黄线
   const g = c.createLinearGradient(0, wall, 0, ty);
   g.addColorStop(0, "#8d8f92"); g.addColorStop(0.25, "#5a6672"); g.addColorStop(1, "#223140");
   c.fillStyle = g; c.fillRect(0, wall, W, ty - wall);
+  if (sky) { // 没有钢轨：下面是平平的隧道地面
+    const f = c.createLinearGradient(0, ty, 0, H);
+    f.addColorStop(0, "#223140"); f.addColorStop(1, "#0f1a26");
+    c.fillStyle = f; c.fillRect(0, ty, W, H - ty);
+  }
   c.fillStyle = "#ffce53"; c.fillRect(0, wall, W, Math.max(1.5, 0.06 * vs));
-  milestones(c, m0, m1, X, vs, wall + 0.09 * vs, 0.24);
+  if (!sky) milestones(c, m0, m1, X, vs, wall + 0.09 * vs, 0.24);
 }
 
 // 高架桥：远处是沿线风景（慢慢移动），近处是接触网立柱和桥边护栏（跟着列车一样快）。
@@ -730,6 +744,50 @@ function drawViaduct(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, art }) 
     c.fillStyle = g; c.fillRect(0, y, W, Math.max(2, h * vs));
   });
   milestones(c, m0, m1, X, vs, wall + 0.22 * vs, 0.3);
+}
+
+// ---------- 空中单轨线 ----------
+const BEAM = [1.5, 0.62]; // 轨道梁上沿、下沿离车顶多高（米）
+// 站与站之间：脚下就是风景，没有桥面。每 30 米一根倒 L 形的钢柱，把轨道梁吊在半空
+function drawSkyway(c, W, H, s, { X, sc, vs, bodyTop, headX, art }) {
+  coverStrip(c, art, { w: W, bottom: H, ...farView(s, art, H, W, sc) });
+  const L = LIGHT[art], beamTop = bodyTop - BEAM[0] * vs;
+  const m0 = s.x + (0 - headX) / sc, m1 = s.x + (W - headX) / sc, w = Math.max(9, 0.62 * vs);
+  for (let k = Math.floor(m0 / 30) - 1; k * 30 < m1 + 30; k++) {
+    const px = X(k * 30), top = beamTop - 0.85 * vs;
+    const g = c.createLinearGradient(px - w / 2, 0, px + w / 2, 0);
+    g.addColorStop(0, L.wall[2]); g.addColorStop(0.45, L.wall[1]); g.addColorStop(0.85, L.wall[0]); g.addColorStop(1, L.rim);
+    c.fillStyle = g;
+    c.beginPath(); // 越往下越粗的柱子
+    c.moveTo(px - w * 0.42, top); c.lineTo(px + w * 0.42, top); c.lineTo(px + w * 0.62, H); c.lineTo(px - w * 0.62, H); c.closePath(); c.fill();
+    c.fillStyle = L.wall[1]; // 柱顶的托架，抱住轨道梁
+    c.beginPath(); c.moveTo(px - w * 1.5, beamTop); c.lineTo(px - w * 0.6, top); c.lineTo(px + w * 0.6, top); c.lineTo(px + w * 1.5, beamTop); c.closePath(); c.fill();
+    c.fillStyle = L.rim; c.fillRect(px - w * 0.6, top, w * 1.2, Math.max(1.5, 0.06 * vs));
+  }
+}
+// 轨道梁：下面开口的钢箱，列车的轮子藏在里面跑
+function drawBeam(c, W, H, s, { X, sc, vs, ty, bodyTop, headX, atStation, tunnel }) {
+  const top = bodyTop - BEAM[0] * vs, bot = bodyTop - BEAM[1] * vs, h = bot - top;
+  const m0 = s.x + (0 - headX) / sc, m1 = s.x + (W - headX) / sc;
+  // 站厅里：车头前面那段的下方是安全网和地面
+  atStation.forEach(({ wa, wb, onWall }) => {
+    if (!onWall) return;
+    const g = c.createLinearGradient(0, ty, 0, H);
+    g.addColorStop(0, "#41566a"); g.addColorStop(1, "#1a2838");
+    c.fillStyle = g; c.fillRect(wa, ty, wb - wa, H - ty);
+    c.fillStyle = "#ffce53"; c.fillRect(wa, ty, wb - wa, Math.max(2, 0.07 * vs));
+  });
+  c.fillStyle = tunnel ? "rgba(0,0,0,.35)" : "rgba(10,30,60,.18)"; c.fillRect(0, bot, W, 0.14 * vs);
+  const g = c.createLinearGradient(0, top, 0, bot);
+  g.addColorStop(0, "#fdfefe"); g.addColorStop(0.14, "#dfe6ee"); g.addColorStop(0.6, "#a9b6c6"); g.addColorStop(1, "#67778c");
+  c.fillStyle = g; c.fillRect(0, top, W, h);
+  c.fillStyle = "#1f2c3d"; c.fillRect(0, bot - 0.1 * vs, W, 0.1 * vs); // 底下的开口
+  for (let k = Math.floor(m0 / 3); k * 3 < m1 + 3; k++) { // 加强筋，每 3 米一道；每 15 米一道接缝
+    const px = X(k * 3), joint = k % 5 === 0;
+    c.fillStyle = joint ? "rgba(30,44,62,.75)" : "rgba(60,78,100,.35)"; c.fillRect(px - (joint ? 1.5 : 1), top, joint ? 3 : 2, h - 0.1 * vs);
+    c.fillStyle = "rgba(255,255,255,.5)"; c.fillRect(px + (joint ? 1.5 : 1), top, 1, h - 0.1 * vs);
+  }
+  milestones(c, m0, m1, X, vs, top + 0.22 * vs, 0.3);
 }
 
 // 公里标：挂在护墙上
@@ -1108,8 +1166,24 @@ function drawTrain(c, W, H, s, o) {
       c.fillRect(x0 - 3, bodyTop + 0.45 * vs, 5, bodyH - 0.6 * vs);
     }
 
-    // ---------- 走行部：转向架 / 裙板 / 磁悬浮 / 悬浮推进 ----------
-    if (sk.wheels === "bogie" || sk.wheels === "skirt") {
+    // ---------- 走行部：转向架 / 裙板 / 磁悬浮 / 悬浮推进 / 悬挂式单轨 ----------
+    if (sk.wheels === "suspend") {
+      // 每节车两组吊臂，从车顶伸进轨道梁；吊臂旁边是减震器，车厢吊得稳稳的
+      const slot = bodyTop - BEAM[1] * vs;
+      [0.2, 0.8].forEach((f) => {
+        const px = x0 + carW * f, w = 0.95 * sc;
+        c.fillStyle = "#46556a"; c.beginPath();
+        c.moveTo(px - w * 0.45, slot - 1); c.lineTo(px + w * 0.45, slot - 1); c.lineTo(px + w, bodyTop + 2); c.lineTo(px - w, bodyTop + 2); c.closePath(); c.fill();
+        c.fillStyle = "#8c9bb0"; c.fillRect(px - w * 0.16, slot, w * 0.32, bodyTop - slot);
+        c.strokeStyle = "#ffb300"; c.lineWidth = Math.max(2, 0.09 * vs);
+        [-1, 1].forEach((d) => { c.beginPath(); c.moveTo(px + d * w * 0.7, slot); c.lineTo(px + d * w * 1.7, bodyTop + 1); c.stroke(); });
+      });
+      // 车底：一条圆滑的底边和一排看得见脚下风景的玻璃地板
+      const a = x0 + (rear ? nose * 0.45 : 3), b = x1 - (front ? nose * 0.45 : 3);
+      c.fillStyle = "#5a6a86"; roundRect(c, a, bodyBot - 2, b - a, 0.3 * vs, 0.15 * vs); c.fill();
+      c.fillStyle = "#9fe3ff";
+      for (let k = 0; k < 4; k++) c.fillRect(a + (b - a) * (0.08 + k * 0.23), bodyBot + 0.1 * vs, (b - a) * 0.14, Math.max(1.5, 0.08 * vs));
+    } else if (sk.wheels === "bogie" || sk.wheels === "skirt") {
       [0.17, 0.83].forEach((f) => {
         const bx = x0 + carW * f;
         c.fillStyle = "#2b2f38";
@@ -1212,7 +1286,7 @@ function drawTrain(c, W, H, s, o) {
       c.fillStyle = roller ? "#1f1f1f" : sk.led === "cyan" ? "#22d3ee" : "#ffb300";
       c.font = `bold ${Math.max(9, ledH * 0.75)}px "PingFang SC","Microsoft YaHei",sans-serif`;
       c.textAlign = "center"; c.textBaseline = "middle";
-      T(c, `${line.id}号线 ${terminal}`, lx - ledW / 2, ly + ledH / 2 + 1, ledW - 6);
+      T(c, line.suspended ? terminal : `${line.id}号线 ${terminal}`, lx - ledW / 2, ly + ledH / 2 + 1, ledW - 6);
       if (moving) {
         const col = sk.led === "cyan" ? "207,250,254" : "255,250,210";
         const beam = c.createLinearGradient(ex, 0, ex + 14 * sc, 0);
@@ -1244,6 +1318,12 @@ export function drawTrainPreview(c, W, H, skin, line) {
   const ty = H - 0.15 * vs, bodyBot = ty - 0.95 * vs, bodyTop = bodyBot - 2.95 * vs;
   const s = { x: CAR_LEN, v: 0, door: 0, load: 260 };
   const X = (m) => W * 0.04 + m * sc;
+  if (skin.wheels === "suspend") {
+    const o = { X, sc, vs, ty, bodyTop: bodyTop + 0.6 * vs, bodyBot: bodyBot + 0.6 * vs };
+    drawBeam(c, W, H, s, { ...o, headX: X(s.x), atStation: [] });
+    drawTrain(c, W, H, s, { ...o, line, terminal: "终点站", doorsOpen: 0, skin, onlyFront: true, view: "dusk" });
+    return;
+  }
   c.fillStyle = "#2c3240"; c.fillRect(0, ty, W, H); c.fillStyle = "#ffd9a0"; c.fillRect(0, ty - 2, W, 3);
   drawTrain(c, W, H, s, { X, sc, vs, ty, bodyTop, bodyBot, wireY: bodyTop - 0.6 * vs, line, terminal: "终点站", doorsOpen: 0, skin, onlyFront: true, view: "dusk" });
 }

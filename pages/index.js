@@ -6,10 +6,10 @@ import { practiceTrip, recordPractice } from "../lib/practice";
 import { sessionProgress, saveStatus } from "../lib/progress";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Drive, { RULES, START_PASSENGERS } from "../components/Drive";
-import { LINES, LEVELS, buildTrip } from "../lib/lines";
+import { ALL_LINES, LINES, LEVELS, SKY_LINE, badgeOf, buildTrip } from "../lib/lines";
 import { canSpeak, say, setMuted, setVolumes, setMusicScene, sfx } from "../lib/sound";
 import { withSaveLock, ACHIEVEMENTS, clearLinePos, dailyPlan, equipSkin, evolve, loadProgress, nextLeg, recordTrip, saveEscort, saveLevel, saveLinePos, todayKey, totalStars } from "../lib/progress";
-import { SKINS, skinById } from "../lib/skins";
+import { SKINS, SKY_TRAIN, skinById } from "../lib/skins";
 import { COMBO, EVENT_BONUS, EVENT_PENALTY, LATE_BONUS, simulate } from "../lib/rules";
 import { drawTrainPreview } from "../components/scene";
 import { makePoster } from "../lib/poster";
@@ -224,8 +224,8 @@ export default function Home() {
       const n = line.stations.length;
       // 测试用：?route=线路.方向.起点 指定区间，例如 ?route=4.-1.5
       const pin = typeof location !== "undefined" && new URLSearchParams(location.search).get("route");
-      const m = pin && /^(\d+)\.(-?1)\.(\d+)$/.exec(pin);
-      if (m && +m[1] === line.id && +m[3] < n - stops) {
+      const m = pin && /^(\w+)\.(-?1)\.(\d+)$/.exec(pin);
+      if (m && m[1] === String(line.id) && +m[3] < n - stops) {
         const dir = +m[2], first = +m[3];
         setTrip(buildTrip(line, dir > 0 ? first : first + stops, dir, stops));
       } else {
@@ -543,7 +543,7 @@ export default function Home() {
   }
   const target = LEVEL_LIST.find(l => !progress?.levels[l.id]) || LEVEL_LIST.find(l => progress.levels[l.id] < 3) || LEVEL_LIST[0];
   const visitedCount = progress ? Object.values(progress.visited).reduce((n, v) => n + v.length, 0) : 0;
-  const totalStations = LINES.reduce((n, l) => n + l.stations.length, 0);
+  const totalStations = ALL_LINES.reduce((n, l) => n + l.stations.length, 0);
 
   return (
     <div className={"app" + (prefs.calm ? " calm" : "") + (screen !== "home" && screen !== "play" ? " with-back" : "")}>
@@ -577,12 +577,12 @@ export default function Home() {
           <h1 className="logo small"><Icon name="map" />自由驾驶</h1>
           <p className="sub">沿途接客、双人比拼，或挑一段线路练习停车。每条线都能从上次停下的车站继续。</p>
           <div className="lines">
-            {LINES.map((l) => {
+            {ALL_LINES.map((l) => {
               const km = l.dist.reduce((x, y) => x + y, 0) / 1000;
               return (
-                <button key={l.id} className="line-card" style={{ "--line": l.color }}
+                <button key={l.id} className={"line-card" + (l.suspended ? " sky" : "")} style={{ "--line": l.color }}
                   onClick={() => openLine(l)}>
-                  <span className="lc-num">{l.id}</span>
+                  <span className="lc-num">{badgeOf(l)}</span>
                   <span className="lc-body">
                     <b>{l.name}</b>
                     <span className="lc-ends">{l.stations[0]} ⇄ {l.stations[l.stations.length - 1]}</span>
@@ -590,6 +590,7 @@ export default function Home() {
                       <em className={"lv lv" + l.level}>{LEVELS[l.level].stars} {LEVELS[l.level].label}</em>
                       {l.stations.length} 站 · {km.toFixed(1)} 公里
                     </span>
+                    {l.suspended && <><span className="lc-tag">特别线路 · 悬挂式单轨列车专跑</span><SkinPreview skin={SKY_TRAIN} /></>}
                   </span>
                   <span className="lc-go">▶</span>
                 </button>
@@ -646,7 +647,7 @@ export default function Home() {
       {screen === "setup" && line && (
         <div className="page setup" style={{ "--line": line.color }}>
           <div className="setup-head">
-            <span className="lc-num xl">{line.id}</span>
+            <span className="lc-num xl">{badgeOf(line)}</span>
             <div>
               <h1>{line.name}</h1>
               <p>{line.stations[0]} ⇄ {line.stations[line.stations.length - 1]}</p>
@@ -658,6 +659,12 @@ export default function Home() {
             </div>
           </div>
 
+          {!daily && line.suspended && (
+            <div className="panel sky-intro">
+              <SkinPreview skin={SKY_TRAIN} />
+              <p className="note">这条线只开<b>悬挂式单轨列车</b>：轨道在头顶，车厢挂在下面跑。车站都是武汉、千叶、湘南和德国真有的单轨车站；把它们连成一条线，是我们想象出来的环球旅行。</p>
+            </div>
+          )}
           <div className="panel">
             <h3>驾驶模式</h3>
             <div className="choice">
@@ -863,7 +870,7 @@ export default function Home() {
         <div className="page center level-intro" style={{ "--line": line.color }}>
           <span className="chapter-no">第 {mission.level.ch} 章 · 第 {mission.level.id} 关</span>
           <h1 className="logo small">{mission.level.title}</h1>
-          <p className="sub"><span className="lc-num sm">{line.id}</span> {trip.names.join(" → ")}</p>
+          <p className="sub"><span className="lc-num sm">{badgeOf(line)}</span> {trip.names.join(" → ")}</p>
           {trip.segs[0].vip && (
             <div className="vip-intro"><span>{VIPS[trip.segs[0].vip].icon}</span>{VIPS[trip.segs[0].vip].name}：{VIPS[trip.segs[0].vip].need}</div>
           )}
@@ -1123,12 +1130,12 @@ export default function Home() {
               })}
             </div>
           </div>
-          {LINES.map((l) => {
+          {ALL_LINES.map((l) => {
             const got = new Set(progress.visited[l.id] || []);
             return (
               <div className="panel" key={l.id} style={{ "--line": l.color }}>
                 <h3 className="album-h">
-                  <span className="lc-num sm">{l.id}</span>{l.name}
+                  <span className="lc-num sm">{badgeOf(l)}</span>{l.name}
                   <span className="album-count">{got.size} / {l.stations.length}</span>
                 </h3>
                 <div className="album-bar"><i style={{ width: `${(got.size / l.stations.length) * 100}%` }} /></div>
@@ -1196,7 +1203,7 @@ function SkinPreview({ skin, dim }) {
     cv.width = w * d; cv.height = h * d;
     const c = cv.getContext("2d");
     c.setTransform(d, 0, 0, d, 0, 0);
-    drawTrainPreview(c, w, h, skin, LINES[0]);
+    drawTrainPreview(c, w, h, skin, skin === SKY_TRAIN ? SKY_LINE : LINES[0]);
   }, [skin]);
   return <canvas ref={ref} className={"skin-preview" + (dim ? " dim" : "")} />;
 }
