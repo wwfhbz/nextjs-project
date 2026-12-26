@@ -8,6 +8,7 @@
 // 注意：画面会随“左侧开门”整体翻转，所以长图里不写字。
 
 import { stationArt } from "../lib/stationStories";
+import { ART_SKY, ART_W, coverReady, coverStrip } from "./coverArt";
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -101,9 +102,10 @@ function tree(c, x, gy, h, kind, S, r) {
   if (kind === "willows") {
     rect(c, x - h * 0.04, gy - h * 0.62, h * 0.08, h * 0.62, "#6b4a33");
     circ(c, x, gy - h * 0.72, h * 0.3, L[2]);
-    c.strokeStyle = L[1]; c.lineWidth = Math.max(1, h * 0.025);
-    for (let i = -6; i <= 6; i++) {
-      const sx = x + i * h * 0.05;
+    ell(c, x - h * 0.07, gy - h * 0.82, h * 0.2, h * 0.13, L[1]);
+    c.lineWidth = Math.max(1, h * 0.02);
+    for (let j = -12; j <= 12; j++) {
+      const i = j / 2, sx = x + i * h * 0.05; c.strokeStyle = L[Math.abs(j) % 3 === 0 ? 2 : j < 2 ? 1 : 0];
       c.beginPath(); c.moveTo(sx, gy - h * 0.85); c.quadraticCurveTo(sx + h * 0.08 * Math.sign(i || 1), gy - h * 0.55, sx + h * 0.05 * Math.sign(i || 1), gy - h * 0.18 - (Math.abs(i) % 3) * h * 0.06); c.stroke();
     }
     return;
@@ -134,12 +136,21 @@ function tree(c, x, gy, h, kind, S, r) {
   else if (kind === "maples") cols = ["#ff7a4a", "#e94b2f", "#b8321f"];
   else if (kind === "orchard") cols = L;
   const cy = gy - h * 0.66, R0 = h * 0.3;
-  circ(c, x + R0 * 0.2, cy + R0 * 0.25, R0 * 1.05, cols[2]);
-  circ(c, x - R0 * 0.55, cy + R0 * 0.1, R0 * 0.75, cols[1]);
-  circ(c, x + R0 * 0.6, cy + R0 * 0.05, R0 * 0.72, cols[1]);
-  circ(c, x, cy - R0 * 0.35, R0 * 0.8, cols[1]);
-  circ(c, x - R0 * 0.3, cy - R0 * 0.45, R0 * 0.45, cols[0]);
-  circ(c, x - R0 * 0.75, cy - R0 * 0.05, R0 * 0.3, cols[0]);
+  // 一簇一簇的叶子：先暗后亮，亮的偏左上（阳光那一侧），像封面里的树丛
+  const leafy = (n, dx, dy, spread, size, col) => {
+    c.fillStyle = col; c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = r() * TAU, q = Math.sqrt(r()) * spread, k = R0 * size * (0.7 + r() * 0.6);
+      const px = x + R0 * dx + Math.cos(a) * q * R0 * 1.15, py = cy + R0 * dy + Math.sin(a) * q * R0 * 0.85;
+      c.moveTo(px + k, py); c.ellipse(px, py, k, k * 0.8, 0, 0, TAU);
+    }
+    c.fill();
+  };
+  circ(c, x, cy, R0 * 0.98, cols[2]);
+  leafy(34, 0.05, 0.1, 0.98, 0.24, cols[2]);
+  leafy(60, -0.08, -0.12, 0.86, 0.15, cols[1]);
+  leafy(42, -0.22, -0.3, 0.68, 0.1, cols[0]);
+  leafy(9, -0.36, -0.48, 0.5, 0.07, "rgba(255,248,205,.6)");
   if (kind === "osmanthus") for (let i = 0; i < 14; i++) circ(c, x + (r() - 0.5) * R0 * 2, cy + (r() - 0.5) * R0 * 1.5, Math.max(0.8, R0 * 0.06), "#ffcf3f");
   if (kind === "orchard") for (let i = 0; i < 8; i++) circ(c, x + (r() - 0.5) * R0 * 1.8, cy + (r() - 0.3) * R0 * 1.2, Math.max(1, R0 * 0.1), "#ff8a3d");
   if (S === SEASONS.wi && !["apricot", "crabapple", "peach", "magnolia"].includes(kind)) {
@@ -372,6 +383,17 @@ function fountain(c, x, gy, s) {
 }
 
 // ---------- 远景 ----------
+// 远处的一排树丛：叶团先暗后亮
+function hedge(c, W, H, y, P, col, r) {
+  [[P.S.leaf[2], 0.35, 0, 0.024], [P.S.leaf[1], 0.25, -0.012, 0.015], [P.S.leaf[0], 0.15, -0.02, 0.008]].forEach(([leaf, m, dy, k]) => {
+    c.fillStyle = mix(leaf, col, m); c.beginPath();
+    for (let x = 0; x < W; x += H * k * 0.9) {
+      const px = x + r() * H * 0.02, py = y + H * (dy - Math.abs(Math.sin(x / (H * 0.31)) * Math.sin(x / (H * 0.13))) * 0.035 - r() * 0.012), q = H * k * (0.7 + r() * 0.7);
+      c.moveTo(px + q, py); c.arc(px, py, q, 0, TAU);
+    }
+    c.fill();
+  });
+}
 function farLayer(c, W, H, kind, P, r) {
   const fy = H * 0.66;
   const col = P.T.far;
@@ -408,6 +430,9 @@ function farLayer(c, W, H, kind, P, r) {
       rect(c, x - w * 0.05, fy + H * 0.08 - h - H * 0.02, w * 1.1, H * 0.025, mix(col, "#000000", 0.15));
       x += w + H * 0.03;
     }
+    c.fillStyle = lin(c, 0, fy + H * 0.08, 0, H * 0.9, [mix(P.S.leaf[2], col, 0.35), mix(P.S.grass[1], col, 0.2)]);
+    c.fillRect(0, fy + H * 0.09, W, H);
+    hedge(c, W, H, fy + H * 0.1, P, col, r);
   } else if (kind === "water") {
     c.fillStyle = lin(c, 0, fy, 0, H, [P.T.water[0], P.T.water[1]]);
     c.fillRect(0, fy + H * 0.02, W, H);
@@ -418,7 +443,9 @@ function farLayer(c, W, H, kind, P, r) {
   } else if (kind === "fields") {
     c.fillStyle = mix(P.S.grass[0], col, 0.35);
     c.fillRect(0, fy + H * 0.02, W, H);
-    for (let x = 0; x < W; x += H * 0.12) circ(c, x + r() * 10, fy + H * 0.02, H * (0.025 + r() * 0.02), mix(P.S.leaf[2], col, 0.4));
+    hedge(c, W, H, fy + H * 0.018, P, col, r);
+    c.fillStyle = lin(c, 0, fy + H * 0.02, 0, H * 0.9, ["rgba(20,60,50,.3)", "rgba(20,60,50,0)", "rgba(255,240,170,.16)"]); c.fillRect(0, fy + H * 0.02, W, H);
+    grassy(c, 0, fy + H * 0.05, W, H * 0.9, P, r, H);
   }
 }
 // 两种颜色混合（hex）
@@ -429,8 +456,22 @@ function mix(a, b, t) {
   return `rgb(${m(16)},${m(8)},${m(0)})`;
 }
 
+// 草地笔触：近大远小的一簇簇草，明暗交错
+function grassy(c, x0, y0, W, y1, P, r, H) {
+  [[P.S.leaf[2], 0.2], [P.S.grass[0], 0.5], ["#fff3b0", 0.2]].forEach(([col, a], k) => {
+    c.fillStyle = col; c.globalAlpha = a; c.beginPath();
+    const n = Math.round((W / H) * (k === 2 ? 120 : 300));
+    for (let i = 0; i < n; i++) {
+      const t = Math.sqrt(r()), y = y0 + (y1 - y0) * t, x = x0 + r() * W, w = H * (0.006 + t * 0.022), h = H * (0.0015 + t * 0.0035);
+      c.moveTo(x + w, y); c.ellipse(x, y, w, h, 0, 0, TAU);
+    }
+    c.fill();
+  });
+  c.globalAlpha = 1;
+}
+
 // ---------- 地面 ----------
-function ground(c, W, H, type, P) {
+function ground(c, W, H, type, P, r) {
   const gy = H * 0.9;
   if (type === "water") {
     c.fillStyle = lin(c, 0, gy - H * 0.14, 0, H, [P.T.water[0], P.T.water[1]]);
@@ -443,6 +484,7 @@ function ground(c, W, H, type, P) {
   } else {
     c.fillStyle = lin(c, 0, gy - H * 0.04, 0, H, [P.S.grass[0], P.S.grass[1]]);
     c.fillRect(0, gy - H * 0.04, W, H);
+    if (r) grassy(c, 0, gy - H * 0.03, W, H, P, r, H);
   }
 }
 
@@ -1190,6 +1232,8 @@ function extra(c, kind, x, gy, u, P, r) {
 const WATERY = new Set(["lake", "swanLake", "river", "riverBend", "pond", "sea", "ferry", "lotusPond", "willowPond", "dam"]);
 const PAVED = new Set(["railStation", "hsr", "expo", "amusement", "busStation", "port", "skyline", "govTower", "quantum", "sciLab", "hitech", "theater", "library", "museum", "hospital", "oldStreet", "market", "residential", "workshop"]);
 
+const SKY_OF = { da: "dusk", mo: "day", no: "day", go: "dusk", du: "dusk", ni: "night" };
+
 // ---------- 画整幅长图（缓存） ----------
 const CACHE = new Map();
 function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
@@ -1203,8 +1247,19 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
   const r = rng(seed);
   const u = H / 100, gy = H * 0.9, hx = heroM * sc;
 
-  // 天空
+  // 天空：封面原画里的手绘天空和云（按时间选白天/黄昏/夜晚），每一站取不同的一段
+  const sky = SKY_OF[art.time] || "day", painted = coverReady(sky), city = art.far === "city";
   c.fillStyle = lin(c, 0, 0, 0, H, T.sky); c.fillRect(0, 0, W, H);
+  if (painted) {
+    const bottom = city ? H * 0.9 : H * 0.76, base = city ? 660 : ART_SKY;
+    const scale = (bottom / base) * (1.25 + (seed % 7) * 0.12);
+    coverStrip(c, sky, { w: W, bottom, scale, base, shift: ((seed >>> 5) % 1000) / 1000 * ART_W * scale });
+    // 清晨偏粉、傍晚偏紫
+    if (art.time === "da" || art.time === "du") {
+      c.save(); c.globalCompositeOperation = art.time === "da" ? "soft-light" : "multiply";
+      c.fillStyle = art.time === "da" ? "rgba(255,190,205,.85)" : "rgba(170,120,190,.55)"; c.fillRect(0, 0, W, H * 0.9); c.restore();
+    }
+  }
   // 太阳 / 月亮 / 星星（固定在主画面旁边，停车时正好看得见）
   const sunX = hx + (r() < 0.5 ? -1 : 1) * u * (60 + r() * 40), sunY = art.time === "da" || art.time === "go" || art.time === "du" ? H * 0.42 : H * 0.18;
   if (P.night) {
@@ -1212,27 +1267,28 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
     circ(c, sunX, sunY, u * 9, T.sun); circ(c, sunX + u * 3.5, sunY - u * 2.5, u * 8, T.sky[0]);
   } else {
     const g = c.createRadialGradient(sunX, sunY, 0, sunX, sunY, u * 55);
-    g.addColorStop(0, T.glow); g.addColorStop(1, "rgba(255,255,255,0)");
-    c.fillStyle = g; c.fillRect(sunX - u * 55, sunY - u * 55, u * 110, u * 110);
-    circ(c, sunX, sunY, u * 8, T.sun);
+    g.addColorStop(0, T.glow); g.addColorStop(1, T.glow.replace(/[^,]+\)$/, "0)"));
+    c.globalAlpha = painted && sky === "day" ? 0.45 : 1;
+    c.fillStyle = g; c.fillRect(sunX - u * 55, sunY - u * 55, u * 110, u * 110); c.globalAlpha = 1;
+    if (!painted) circ(c, sunX, sunY, u * 8, T.sun);
     // 动漫里常见的光芒
-    c.save(); c.globalAlpha = 0.18; c.fillStyle = T.sun;
+    if (!painted) { c.save(); c.globalAlpha = 0.18; c.fillStyle = T.sun;
     for (let i = 0; i < 6; i++) { const a = i * 0.5 + 0.2; poly(c, [sunX, sunY, sunX + Math.cos(a) * u * 120, sunY + Math.sin(a) * u * 120, sunX + Math.cos(a + 0.06) * u * 120, sunY + Math.sin(a + 0.06) * u * 120], T.sun); }
-    c.restore();
+    c.restore(); }
   }
-  // 积云
-  for (let x = r() * u * 40; x < W; x += u * (70 + r() * 70)) {
+  // 积云（原画还没下载完时的替代）
+  if (!painted) for (let x = r() * u * 40; x < W; x += u * (70 + r() * 70)) {
     if (r() < 0.25) continue;
     cumulus(c, x, H * (0.2 + r() * 0.25), u * (8 + r() * 10), T.cloud, r);
   }
   // 远景
-  farLayer(c, W, H, art.far, P, r);
+  if (!(painted && city)) farLayer(c, W, H, art.far, P, r); // 城市：原画里已经有天际线了
 
   // 物体层：单独画，再按时间统一上色
   const ov = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(Math.max(1, W * d), Math.max(1, H * d)) : Object.assign(document.createElement("canvas"), { width: Math.max(1, W * d), height: Math.max(1, H * d) });
   const o = ov.getContext("2d");
   o.scale(d, d);
-  ground(o, W, H, WATERY.has(art.kind) ? "grass" : PAVED.has(art.kind) ? "paved" : "grass", P);
+  ground(o, W, H, WATERY.has(art.kind) ? "grass" : PAVED.has(art.kind) ? "paved" : "grass", P, r);
   // 两边的配景：离主画面远一点，不挡主画面
   let k = 0;
   for (let x = u * 10 + r() * u * 10; x < W; x += u * (38 + r() * 22), k++) {
@@ -1247,6 +1303,16 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
   const rim = o.createLinearGradient(sunX - u * 150, 0, sunX + u * 150, 0);
   rim.addColorStop(0, "rgba(255,255,255,0)"); rim.addColorStop(0.5, P.night ? "rgba(255,240,200,.05)" : "rgba(255,250,225,.12)"); rim.addColorStop(1, "rgba(255,255,255,0)");
   o.fillStyle = rim; o.fillRect(0, 0, W, H);
+  // 笔触：一层很淡的明暗短笔，盖在所有平涂色块上，有手绘的感觉
+  for (const [col, n] of [["rgba(255,244,214,.07)", 170], ["rgba(24,40,84,.032)", 170]]) {
+    o.fillStyle = col;
+    for (let i = 0; i < (W / H) * n; i++) {
+      const a = -0.5 + r() * 0.35, k = u * (1.5 + r() * 5);
+      o.beginPath(); o.ellipse(r() * W, r() * H, k, k * (0.12 + r() * 0.12), a, 0, TAU); o.fill();
+    }
+  }
+  // 上亮下暗：平涂的色块有了体积，和手绘背景更搭
+  o.fillStyle = lin(o, 0, H * 0.25, 0, H, ["rgba(255,236,200,.2)", "rgba(255,236,200,0)", "rgba(16,34,72,.26)"]); o.fillRect(0, 0, W, H);
   o.globalCompositeOperation = "source-over";
   c.drawImage(ov, 0, 0, W, H);
   // 夜晚：窗户、灯笼发光
@@ -1268,7 +1334,7 @@ export function drawStationArt(c, name, R, X, startM, endM, stopM, sc, t) {
   const art = stationArt(name);
   const Hpx = R.bot - R.top;
   const d = Math.min(2, (c.getTransform && Math.abs(c.getTransform().a)) || 1);
-  const key = `${name}|${Math.round(sc * 100)}|${Math.round(Hpx)}|${d}`;
+  const key = `${coverReady(SKY_OF[art.time] || "day")}|${name}|${Math.round(sc * 100)}|${Math.round(Hpx)}|${d}`;
   let pano = CACHE.get(key);
   if (!pano) {
     pano = renderPanorama(art, endM - startM, Hpx, sc, stopM - 12 - startM, d);

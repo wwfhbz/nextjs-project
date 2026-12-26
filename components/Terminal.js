@@ -139,7 +139,7 @@ export function Settings({ prefs, change, restored }) {
     } catch { setNotice("导入失败，请检查文件内容与存储权限。"); }
   }
   return <main className="page settings">
-    <h1 className="logo small">游戏设置</h1>
+    <h1 className="logo small"><Icon name="gear" />游戏设置</h1>
     <section className="panel">
       <h3>声音</h3>
       <div className="track-picker" role="group" aria-label="原声试听">

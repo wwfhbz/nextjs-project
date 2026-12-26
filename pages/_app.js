@@ -3,6 +3,7 @@ import "@fontsource/zcool-kuaile/index.css";
 import '../styles/globals.css'
 import '../styles/terminal.css'
 import '../styles/drive.css'
+import '../styles/cover.css'
 
 function MyApp({ Component, pageProps }) {
   return <Component {...pageProps} />
