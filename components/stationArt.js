@@ -1166,44 +1166,39 @@ const HERO = {
     ship(c, x - u * 40, gy - u * 16, u * 9);
   },
   // ---------- 空中单轨线的车站 ----------
-  // 每幅画里都有一列挂在轨道梁下面的单轨列车
+  // 露天车站：只画地标，天空和远景用沿线风景
   skyHills(c, x, gy, u, P, v, r) { // 九峰山
     for (let i = 0; i < 9; i++) { const px = x + (i - 4) * u * 27, h = u * (30 + ((i * 7) % 5) * 5); c.fillStyle = i % 2 ? P.S.leaf[2] : mix(P.S.leaf[2], P.T.far, 0.3); c.beginPath(); c.moveTo(px - u * 30, gy); c.quadraticCurveTo(px, gy - h * 1.9, px + u * 30, gy); c.fill(); }
     for (let i = 0; i < 9; i++) tree(c, x + (i - 4) * u * 26 + (r() - 0.5) * u * 10, gy + u * 2, u * (22 + r() * 8), "round", P.S, r);
-    skyTrain(c, x, gy - u * 42, u, gy);
   },
   skyCity(c, x, gy, u, P, v, r) { // 光谷的高新大道
-    [[-95, 24, 52], [-66, 20, 74], [-40, 26, 44], [44, 24, 62], [72, 20, 84], [98, 26, 50]].forEach(([d, w, h]) => building(c, x + d * u, gy, u * w, u * h, "#d9e8f4", P, r, 1));
+    [[-95, 24, 52], [-66, 20, 74], [-40, 26, 44], [44, 24, 62], [72, 20, 84], [98, 26, 50]].forEach(([d, w, h]) => building(c, x + d * u, gy, u * w, u * h, "#8fbfe0", P, r, 0));
     ell(c, x, gy - u * 2, u * 30, u * 22, "#f5fafc"); ell(c, x + u * 4, gy, u * 24, u * 15, "#5fb0d2"); rect(c, x - u * 34, gy, u * 68, u * 8, "#cfd5dd");
-    skyTrain(c, x, gy - u * 36, u, gy);
   },
   skyWood(c, x, gy, u, P, v, r) { // 龙泉山
     poly(c, [x - u * 130, gy, x - u * 60, gy - u * 62, x - u * 10, gy - u * 30, x + u * 50, gy - u * 74, x + u * 130, gy], mix(P.S.leaf[2], P.T.far, 0.35));
     poly(c, [x + u * 50, gy - u * 74, x + u * 130, gy, x + u * 60, gy], "rgba(20,40,70,.14)");
     ell(c, x, gy + u * 2, u * 120, u * 8, P.T.water[0]);
     [-100, -70, -44, 48, 76, 104].forEach((d) => tree(c, x + d * u, gy, u * (30 + r() * 10), "maples", P.S, r));
-    skyTrain(c, x, gy - u * 34, u, gy);
   },
   portTower(c, x, gy, u, P, v, r) { // 千叶港塔：菱形的镜面玻璃塔
-    c.fillStyle = lin(c, 0, gy - u * 26, 0, gy + u * 10, ["#6cc3e6", "#246fa8"]); c.fillRect(x - u * 160, gy - u * 26, u * 320, u * 40);
+    x -= u * 24;
+    c.fillStyle = lin(c, 0, gy - u * 26, 0, gy + u * 10, ["#6cc3e6", "#246fa8"]); c.fillRect(x - u * 900, gy - u * 26, u * 1800, u * 40);
     for (let i = 0; i < 14; i++) rect(c, x - u * 150 + i * u * 22, gy - u * (20 - (i % 4) * 5), u * 11, Math.max(1, u * 0.7), "rgba(255,255,255,.6)");
     const tx = x + u * 46;
     poly(c, [tx - u * 12, gy, tx - u * 12, gy - u * 88, tx, gy - u * 92, tx, gy], "#a8dcf2"); poly(c, [tx, gy, tx, gy - u * 92, tx + u * 12, gy - u * 88, tx + u * 12, gy], "#4a93bd");
     for (let i = 1; i < 11; i++) { line(c, tx - u * 12, gy - i * u * 8, tx, gy - i * u * 8.3, Math.max(1, u * 0.4), "rgba(255,255,255,.55)"); line(c, tx, gy - i * u * 8.3, tx + u * 12, gy - i * u * 8, Math.max(1, u * 0.4), "rgba(255,255,255,.3)"); }
     rect(c, tx - u * 22, gy - u * 7, u * 44, u * 9, "#eef3f7");
     ship(c, x - u * 88, gy - u * 12, u * 8); sail(c, x + u * 96, gy - u * 8, u * 8);
-    skyTrain(c, x - u * 30, gy - u * 42, u, gy, 0.8);
   },
   skyLotus(c, x, gy, u, P, v, r) { // 千叶公园的大贺莲
     ell(c, x, gy + u * 2, u * 135, u * 15, P.T.water[0]);
     [-124, 124].forEach((d) => tree(c, x + d * u, gy - u * 6, u * 46, "willows", P.S, r));
-    skyTrain(c, x, gy - u * 66, u, gy - u * 8);
     [[-84, 9], [-44, 13], [2, 17], [50, 12], [88, 9]].forEach(([d, k]) => { line(c, x + d * u, gy - u * k * 1.1, x + d * u, gy + u * 3, Math.max(1, u * 1.2), "#3f8a4c"); lotusFlower(c, x + d * u, gy - u * k * 1.1, u * k); });
     for (let i = 0; i < 10; i++) ell(c, x + (i - 4.5) * u * 24, gy + u * (1 + (i % 3) * 3), u * 10, u * 3, i % 2 ? "#3f9e5a" : "#58b56a");
   },
   redPanda(c, x, gy, u, P, v, r) { // 站起来的小熊猫
     [-110, -80, 82, 112].forEach((d) => tree(c, x + d * u, gy, u * 46, "bamboo", P.S, r));
-    skyTrain(c, x, gy - u * 66, u, gy, 0.8);
     const fur = "#c8612c", dark = "#4a2a22", cream = "#fff3e0";
     c.strokeStyle = fur; c.lineCap = "round"; c.lineWidth = u * 9; c.beginPath(); c.moveTo(x + u * 8, gy - u * 6); c.quadraticCurveTo(x + u * 34, gy - u * 2, x + u * 34, gy - u * 24); c.stroke();
     for (let i = 0; i < 3; i++) rect(c, x + u * 29.5, gy - u * (12 + i * 6), u * 9, u * 2.6, "#8e3f1d");
@@ -1220,17 +1215,17 @@ const HERO = {
   skyTown(c, x, gy, u, P, v, r) { // 大船：小镇的屋顶上空
     [-104, -72, -40, -8, 26, 60, 94].forEach((d, i) => ruralHouse(c, x + d * u, gy + u * 2, u * 30, u * (26 + (i % 3) * 5), ["#fbf3e2", "#e9dcc8", "#dfe6ea"][i % 3]));
     [-56, 44].forEach((d) => tree(c, x + d * u, gy + u * 2, u * 30, "crabapple", P.S, r));
-    skyTrain(c, x, gy - u * 46, u, gy);
   },
-  fuji(c, x, gy, u, P, v, r) { // 片濑山：晴天看得见富士山
-    fujiPeak(c, x + u * 10, gy - u * 8, u, 1);
-    [-120, -96, 100, 124].forEach((d) => tree(c, x + d * u, gy, u * 40, "pine", P.S, r));
-    for (let i = 0; i < 6; i++) ruralHouse(c, x + (i - 2.5) * u * 30, gy + u * 3, u * 22, u * 18, i % 2 ? "#f6ead6" : "#e4e9ec");
-    skyTrain(c, x, gy - u * 28, u, gy);
+  skySlope(c, x, gy, u, P, v, r) { // 片濑山：山坡上一层层的人家（远处的富士山在沿线风景里）
+    [[0, 34, 150], [4, 20, 112], [8, 0, 74]].forEach(([, y, w], k) => {
+      ell(c, x + (k - 1) * u * 12, gy - u * (18 - k * 9), u * w, u * (30 - k * 4), P.S.leaf[2 - (k % 2)]);
+      for (let i = 0; i < 6 - k; i++) ruralHouse(c, x + (i - (5 - k) / 2) * u * 34 + k * u * 9, gy - u * (y - 4), u * 23, u * 19, ["#fbf3e2", "#e4e9ec", "#f3ddc8"][(i + k) % 3]);
+    });
+    [-122, -100, 104, 126].forEach((d) => tree(c, x + d * u, gy, u * 42, "round", P.S, r));
   },
   enoshima(c, x, gy, u, P, v, r) { // 江之岛：海上的小岛、大桥和灯塔
-    c.fillStyle = lin(c, 0, gy - u * 30, 0, gy + u * 10, ["#69c4e4", "#1f78b0"]); c.fillRect(x - u * 160, gy - u * 30, u * 320, u * 44);
-    fujiPeak(c, x - u * 88, gy - u * 30, u, 0.5);
+    x -= u * 40;
+    c.fillStyle = lin(c, 0, gy - u * 30, 0, gy + u * 10, ["#69c4e4", "#1f78b0"]); c.fillRect(x - u * 900, gy - u * 30, u * 1800, u * 44);
     for (let i = 0; i < 16; i++) rect(c, x - u * 155 + i * u * 20, gy - u * (24 - (i % 4) * 7), u * 10, Math.max(1, u * 0.7), "rgba(255,255,255,.65)");
     c.fillStyle = P.S.leaf[2]; c.beginPath(); c.moveTo(x, gy - u * 18); c.quadraticCurveTo(x + u * 20, gy - u * 66, x + u * 58, gy - u * 58); c.quadraticCurveTo(x + u * 104, gy - u * 58, x + u * 118, gy - u * 18); c.fill();
     for (let i = 0; i < 16; i++) { const q = (i + 0.5) / 16; ell(c, x + u * (6 + q * 106), gy - u * (22 + Math.sin(q * Math.PI) * 28 * (0.4 + r() * 0.6)), u * 9, u * 6, P.S.leaf[i % 3]); }
@@ -1240,14 +1235,12 @@ const HERO = {
     sail(c, x - u * 50, gy - u * 1, u * 8); sail(c, x + u * 90, gy - u * 2, u * 6);
   },
   hbahn(c, x, gy, u, P, v, r) { // 多特蒙德大学的 H-Bahn
-    building(c, x - u * 74, gy, u * 52, u * 48, "#e9e2d6", P, r, 1); building(c, x + u * 72, gy, u * 58, u * 40, "#d8e2ea", P, r, 1); building(c, x + u * 8, gy, u * 34, u * 62, "#f2ede4", P, r, 1);
+    building(c, x - u * 74, gy, u * 52, u * 48, "#d9a878", P, r, 1); building(c, x + u * 72, gy, u * 58, u * 40, "#8fb2cc", P, r, 1); building(c, x + u * 8, gy, u * 34, u * 62, "#e4c08c", P, r, 1);
     [-112, -34, 36, 114].forEach((d) => tree(c, x + d * u, gy, u * 32, "ginkgo", P.S, r));
     person(c, x - u * 10, gy + u * 3, u * 15, "#e86a5d"); person(c, x + u * 4, gy + u * 3, u * 14, "#5d7bb5");
-    skyTrain(c, x, gy - u * 34, u, gy, 0.85);
   },
   tuffi(c, x, gy, u, P, v, r) { // 老市场：小象图菲
     germanRow(c, x, gy - u * 14, u); riverStrip(c, x, gy, u);
-    skyTrain(c, x + u * 20, gy - u * 58, u, gy - u * 10, 0.9);
     const g = "#9aa6b8", k = "#7b889c", ex = x - u * 30, ey = gy - u * 20;                       // 小象开心地坐在水里
     ell(c, ex, ey, u * 19, u * 15, g); ell(c, ex + u * 19, ey - u * 13, u * 12.5, u * 12, g);
     ell(c, ex + u * 11, ey - u * 13, u * 8, u * 10.5, k); ell(c, ex + u * 11.6, ey - u * 13, u * 5, u * 7.4, "#f0b9bd");
@@ -1259,7 +1252,12 @@ const HERO = {
   schwebebahn(c, x, gy, u, P, v, r) { // 中央车站：绿色钢架跨在河上
     germanRow(c, x, gy - u * 14, u); riverStrip(c, x, gy, u);
     [-96, -32, 32, 96].forEach((d) => { [-1, 1].forEach((q) => line(c, x + d * u, gy - u * 64, x + (d + q * 17) * u, gy - u * 4, Math.max(2, u * 2.4), "#3f7f6a")); line(c, x + (d - 9) * u, gy - u * 32, x + (d + 9) * u, gy - u * 32, Math.max(1, u * 1.4), "#5da088"); });
-    skyTrain(c, x, gy - u * 60, u, null, 1, "#4a8d76");
+    rect(c, x - u * 900, gy - u * 66, u * 1800, u * 5, "#4a8d76"); rect(c, x - u * 900, gy - u * 62, u * 1800, u * 1.4, "#2f6653");
+    [-23, 23].forEach((d) => { // 老式空中列车
+      const cx = x + d * u; [-11, 11].forEach((q) => rect(c, cx + q * u - u, gy - u * 61, u * 2, u * 4, "#4a5a70"));
+      rr(c, cx - u * 22, gy - u * 57, u * 44, u * 15, u * 4, "#3f7fc4"); rect(c, cx - u * 22, gy - u * 45, u * 44, u * 1.6, "#ffffff");
+      for (let q = 0; q < 4; q++) rr(c, cx - u * 19 + q * u * 10, gy - u * 54, u * 8, u * 6, u * 1.2, "#e9f6ff");
+    });
   },
   penguins(c, x, gy, u, P, v, r) { // 动物园：企鹅
     rect(c, x - u * 130, gy - u * 6, u * 260, u * 20, "#dff1f8"); ell(c, x + u * 40, gy + u * 2, u * 70, u * 7, "#56b4d8");
@@ -1270,33 +1268,14 @@ const HERO = {
       ell(c, px + s * 0.08, gy - s * 0.74, s * 0.1, s * 0.07, "#ffc23d"); poly(c, [px + s * 0.12, gy - s * 0.9, px + s * 0.34, gy - s * 0.84, px + s * 0.12, gy - s * 0.81], "#ff9d2e"); circ(c, px + s * 0.06, gy - s * 0.9, s * 0.03, "#fff");
       ell(c, px - s * 0.24, gy - s * 0.44, s * 0.06, s * 0.24, "#1a2438"); poly(c, [px - s * 0.12, gy, px + s * 0.22, gy, px + s * 0.16, gy - s * 0.05, px - s * 0.06, gy - s * 0.05], "#ff9d2e");
     });
-    skyTrain(c, x, gy - u * 60, u, gy, 0.9);
   },
   skyAirport(c, x, gy, u, P, v, r) { // 杜塞尔多夫机场的 SkyTrain
     HERO.airport(c, x, gy, u, P, v, r);
-    skyTrain(c, x + u * 78, gy - u * 32, u, gy, 0.75);
   },
 };
 
-// 壁画里的悬挂式单轨：一段轨道梁、两根柱子（gy = null 不画柱子）和两节挂着的车厢
-function skyTrain(c, x, y, u, gy, k = 1, beam = "#e9eef4") {
-  const q = u * k;
-  if (gy !== null) [-62, 62].forEach((d) => { rect(c, x + d * q, y - q * 5, q * 5, gy - y + q * 7, "#b9c4d2"); rect(c, x + d * q, y - q * 5, q * 1.6, gy - y + q * 7, "#8593a6"); });
-  rect(c, x - u * 140, y - q * 5, u * 280, q * 5, beam); rect(c, x - u * 140, y - q * 1.2, u * 280, q * 1.2, "rgba(20,34,60,.4)");
-  [-23, 23].forEach((d, i) => {
-    const cx = x + d * q; [-11, 11].forEach((a) => rect(c, cx + a * q - q, y, q * 2, q * 4, "#4a5a70"));
-    rr(c, cx - q * 22, y + q * 3, q * 44, q * 16, q * 4, "#fdfeff"); rect(c, cx - q * 22, y + q * 13.4, q * 44, q * 2.6, "#3f51b5"); rect(c, cx - q * 22, y + q * 16, q * 44, q * 0.9, "#ffb300");
-    for (let a = 0; a < 4; a++) rr(c, cx - q * 19 + a * q * 10, y + q * 6, q * 8, q * 5.6, q * 1.2, "#3a5f8c");
-    if (i) circ(c, cx + q * 20.6, y + q * 12.4, q * 1.2, "#fff3b0");
-  });
-}
-function fujiPeak(c, x, gy, u, k) {
-  const q = u * k, side = (d) => { c.quadraticCurveTo(x + d * q * 34, gy - q * 24, x + d * q * 10, gy - q * 72); };
-  c.fillStyle = "#7d9bca"; c.beginPath(); c.moveTo(x - q * 104, gy); side(-1); c.lineTo(x + q * 10, gy - q * 72); c.quadraticCurveTo(x + q * 34, gy - q * 24, x + q * 104, gy); c.closePath(); c.fill();
-  poly(c, [x - q * 10, gy - q * 72, x + q * 10, gy - q * 72, x + q * 24.5, gy - q * 46, x + q * 16, gy - q * 40, x + q * 9, gy - q * 48, x + q, gy - q * 37, x - q * 7, gy - q * 48, x - q * 15, gy - q * 39, x - q * 24.5, gy - q * 46], "#fffdf8");
-}
 function riverStrip(c, x, gy, u) {
-  c.fillStyle = lin(c, 0, gy - u * 14, 0, gy + u * 10, ["#8cc4c0", "#2f7f8c"]); c.fillRect(x - u * 160, gy - u * 14, u * 320, u * 26); rect(c, x - u * 160, gy - u * 16, u * 320, u * 3, "#c9b496");
+  c.fillStyle = lin(c, 0, gy - u * 14, 0, gy + u * 10, ["#8cc4c0", "#2f7f8c"]); c.fillRect(x - u * 900, gy - u * 14, u * 1800, u * 26); rect(c, x - u * 900, gy - u * 16, u * 1800, u * 3, "#c9b496");
   for (let i = 0; i < 14; i++) rect(c, x - u * 150 + i * u * 22, gy - u * (9 - (i % 3) * 4), u * 11, Math.max(1, u * 0.6), "rgba(255,255,255,.5)");
 }
 function germanRow(c, x, gy, u) {
@@ -1380,7 +1359,8 @@ const SKY_OF = { da: "dusk", mo: "day", no: "day", go: "dusk", du: "dusk", ni: "
 
 // ---------- 画整幅长图（缓存） ----------
 const CACHE = new Map();
-function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
+// open：露天车站，只画地标和地面，背景透明，直接放在沿线风景前面
+function renderPanorama(art, Wm, Hpx, sc, heroM, d, open) {
   const W = Math.ceil(Wm * sc), H = Math.ceil(Hpx);
   const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(Math.max(1, W * d), Math.max(1, H * d)) : Object.assign(document.createElement("canvas"), { width: Math.max(1, W * d), height: Math.max(1, H * d) });
   const c = cv.getContext("2d");
@@ -1393,8 +1373,8 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
 
   // 天空：封面原画里的手绘天空和云（按时间选白天/黄昏/夜晚），每一站取不同的一段
   const sky = SKY_OF[art.time] || "day", painted = coverReady(sky), city = art.far === "city";
-  c.fillStyle = lin(c, 0, 0, 0, H, T.sky); c.fillRect(0, 0, W, H);
-  if (painted) {
+  if (!open) { c.fillStyle = lin(c, 0, 0, 0, H, T.sky); c.fillRect(0, 0, W, H); }
+  if (painted && !open) {
     const bottom = city ? H * 0.9 : H * 0.76, base = city ? 660 : ART_SKY;
     const scale = (bottom / base) * (1.25 + (seed % 7) * 0.12);
     coverStrip(c, sky, { w: W, bottom, scale, base, shift: ((seed >>> 5) % 1000) / 1000 * ART_W * scale });
@@ -1406,7 +1386,7 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
   }
   // 太阳 / 月亮 / 星星（固定在主画面旁边，停车时正好看得见）
   const sunX = hx + (r() < 0.5 ? -1 : 1) * u * (60 + r() * 40), sunY = art.time === "da" || art.time === "go" || art.time === "du" ? H * 0.42 : H * 0.18;
-  if (P.night) {
+  if (open) { /* 天空就是沿线风景里的天空 */ } else if (P.night) {
     for (let i = 0; i < W / 6; i++) circ(c, r() * W, r() * H * 0.6, r() < 0.1 ? u * 0.9 : u * 0.45, `rgba(255,255,240,${0.4 + r() * 0.6})`);
     circ(c, sunX, sunY, u * 9, T.sun); circ(c, sunX + u * 3.5, sunY - u * 2.5, u * 8, T.sky[0]);
   } else {
@@ -1421,12 +1401,12 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
     c.restore(); }
   }
   // 积云（原画还没下载完时的替代）
-  if (!painted) for (let x = r() * u * 40; x < W; x += u * (70 + r() * 70)) {
+  if (!painted && !open) for (let x = r() * u * 40; x < W; x += u * (70 + r() * 70)) {
     if (r() < 0.25) continue;
     cumulus(c, x, H * (0.2 + r() * 0.25), u * (8 + r() * 10), T.cloud, r);
   }
   // 远景
-  if (!(painted && city)) farLayer(c, W, H, art.far, P, r); // 城市：原画里已经有天际线了
+  if (!open && !(painted && city)) farLayer(c, W, H, art.far, P, r); // 城市：原画里已经有天际线了
 
   // 物体层：单独画，再按时间统一上色
   const ov = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(Math.max(1, W * d), Math.max(1, H * d)) : Object.assign(document.createElement("canvas"), { width: Math.max(1, W * d), height: Math.max(1, H * d) });
@@ -1439,7 +1419,7 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
     if (Math.abs(x - hx) < u * 150) continue;
     extra(o, art.extras[k % art.extras.length], x, gy, u, P, r);
   }
-  (HERO[art.kind] || HERO.skyline)(o, hx, gy, u, P, art.variant || "", r);
+  (HERO[art.kind] || HERO.skyline)(o, hx, gy, open ? u * 0.86 : u, P, art.variant || "", r);
   // 按时间上色（黄昏偏橙紫、夜晚偏蓝），只染物体，不染天空
   o.globalCompositeOperation = "source-atop";
   o.fillStyle = T.tint; o.fillRect(0, 0, W, H);
@@ -1458,7 +1438,13 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
   // 上亮下暗：平涂的色块有了体积，和手绘背景更搭
   o.fillStyle = lin(o, 0, H * 0.25, 0, H, ["rgba(255,236,200,.2)", "rgba(255,236,200,0)", "rgba(16,34,72,.26)"]); o.fillRect(0, 0, W, H);
   o.globalCompositeOperation = "source-over";
+  if (open) { // 两头和底下的地面慢慢融进风景里
+    const f = 14 * sc / W, g = o.createLinearGradient(0, 0, W, 0);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(f, "#000"); g.addColorStop(1 - f, "#000"); g.addColorStop(1, "rgba(0,0,0,0)");
+    o.globalCompositeOperation = "destination-in"; o.fillStyle = g; o.fillRect(0, 0, W, H);
+  }
   c.drawImage(ov, 0, 0, W, H);
+  if (open) return { cv, W, H };
   // 夜晚：窗户、灯笼发光
   if (P.night) {
     c.save(); c.globalCompositeOperation = "lighter"; c.globalAlpha = 0.25;
@@ -1474,14 +1460,14 @@ function renderPanorama(art, Wm, Hpx, sc, heroM, d) {
 
 // ---------- 每一帧：贴长图 + 现画会动的东西 ----------
 // R 墙面区域；X(米)→屏幕横坐标；startM/endM 墙从哪到哪（米）；stopM 停车点；sc 每米像素；t 秒
-export function drawStationArt(c, name, R, X, startM, endM, stopM, sc, t) {
+export function drawStationArt(c, name, R, X, startM, endM, stopM, sc, t, open = false) {
   const art = stationArt(name);
   const Hpx = R.bot - R.top;
   const d = Math.min(2, (c.getTransform && Math.abs(c.getTransform().a)) || 1);
-  const key = `${coverReady(SKY_OF[art.time] || "day")}|${name}|${Math.round(sc * 100)}|${Math.round(Hpx)}|${d}`;
+  const key = `${coverReady(SKY_OF[art.time] || "day")}|${open}|${name}|${Math.round(sc * 100)}|${Math.round(Hpx)}|${d}`;
   let pano = CACHE.get(key);
   if (!pano) {
-    pano = renderPanorama(art, endM - startM, Hpx, sc, stopM - 12 - startM, d);
+    pano = renderPanorama(art, endM - startM, Hpx, sc, stopM + (open ? 8 : -12) - startM, d, open);
     CACHE.set(key, pano);
     if (CACHE.size > 4) CACHE.delete(CACHE.keys().next().value);
   }

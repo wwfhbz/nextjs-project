@@ -197,20 +197,22 @@ function drawSceneInner(c, W, H, s, o) {
   const views = [seg.from, seg.to].map((n) => stationView(line, n));
   loadCover(["dusk", "day", "nightSky", env.tunnel ? TUNNEL : env.art, ...views]);
   const G = { X, sc, vs, ty, bodyTop, wireY, headX, art: env.art, color: line.color };
-  if (env.tunnel) drawTunnel(c, W, H, s, G, sky); else if (sky) drawSkyway(c, W, H, s, G); else drawViaduct(c, W, H, s, G);
+  if (env.tunnel) drawTunnel(c, W, H, s, G); else if (sky) drawSkyway(c, W, H, s, G); else drawViaduct(c, W, H, s, G);
 
   // ---------- 车站：站厅比站台长，车头前面还要开一段才出站 ----------
   atStation.forEach(({ mark, wa, wb, onWall, name }) => {
     if (!onWall) return;
     // 墙高固定（按车的大小算），画面再高也不会把壁画、时钟放大；多出来的上方是深色吊顶
-    const top = 0, ceil = Math.max(H * 0.075, bodyTop - (sky ? 10 : 8) * vs);
+    const top = 0, ceil = sky ? Math.max(H * 0.05, beamTop - 5.4 * vs) : Math.max(H * 0.075, bodyTop - 8 * vs);
+    if (sky) drawOpenStation(c, W, { X, sc, vs, wa, wb, mark, name, ceil, beamTop, now });
+    else {
     const g = c.createLinearGradient(0, top, 0, ty);
     g.addColorStop(0, "#f7f9fc");
     g.addColorStop(1, "#dfe6ef");
     c.fillStyle = g;
     c.fillRect(wa, ceil, wb - wa, ty - ceil);
     // 站台墙上的壁画：每一站一幅不同的风景（站名由来、当地特色），见 components/stationArt.js
-    const R = { a: wa, b: wb, top: ceil, bot: sky ? beamTop : bodyTop - 0.25 * vs };
+    const R = { a: wa, b: wb, top: ceil, bot: bodyTop - 0.25 * vs };
     if (R.bot - R.top > 20) {
       drawStationArt(c, name, R, X, mark - PLATFORM_LEN - STATION_BEHIND, mark + STATION_AHEAD, mark, sc, now / 1000);
     }
@@ -265,13 +267,16 @@ function drawSceneInner(c, W, H, s, o) {
       c.fillStyle = "#24435a"; c.fillRect(px - 0.25 * sc, lw0, 0.5 * sc, ty - lw0);
       c.fillStyle = "rgba(255,255,255,.18)"; c.fillRect(px - 0.25 * sc, lw0, 2, ty - lw0);
     }
+    }
     // 悬挂的电子屏（像真的站台一样：本次列车还有几分钟到、下一班几分钟）和出口指示牌
     const fsz = clamp(vs * 0.3, 10, 17);
     const info = pidsInfo(s, mark, seg, name);
-    for (let m = mark - PLATFORM_LEN + 20; m < mark + STATION_AHEAD - 10; m += 42) {
-      const px = X(m);
+    // 露天车站的牌子只挂在雨棚下面，给地标留出位置
+    const signs = sky ? [-108, -70, -32] : [0, 1, 2, 3, 4].map((k) => k * 42 + 20 - PLATFORM_LEN).filter((m) => m < STATION_AHEAD - 10);
+    for (const [k, at] of signs.entries()) {
+      const m = mark + at, px = X(m);
       if (px < -160 || px > W + 160) continue;
-      const exit = Math.round((m - mark) / 42) % 2 !== 0;
+      const exit = sky ? k === 1 : Math.round(at / 42) % 2 !== 0;
       if (exit) {
         const w = fsz * 4.6, hh = fsz * 1.7, y = ceil + 0.15 * vs;
         c.fillStyle = "#6b7280"; c.fillRect(px - w * 0.3, ceil, 2, y - ceil); c.fillRect(px + w * 0.3, ceil, 2, y - ceil);
@@ -311,6 +316,7 @@ function drawSceneInner(c, W, H, s, o) {
       c.font = `900 ${fs}px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`;
       T(c, name, cx + fs * 0.5, cy + 1);
     }
+    if (sky) return; // 露天车站两头没有门洞
     // 站厅两头：混凝土门洞，外面就是高架桥
     [wa, wb].forEach((ex, k) => {
       const dir = k === 0 ? -1 : 1, w = Math.max(14, 1.4 * sc);
@@ -325,7 +331,7 @@ function drawSceneInner(c, W, H, s, o) {
     });
   });
 
-  if (sky) drawBeam(c, W, H, s, { X, sc, vs, ty, bodyTop, headX, atStation, tunnel: env.tunnel });
+  if (sky) drawBeam(c, W, H, s, { X, sc, vs, ty, bodyTop, headX });
   else {
   // ---------- 接触网 ----------
   c.strokeStyle = "#1c3145";
@@ -440,7 +446,7 @@ function drawSceneInner(c, W, H, s, o) {
     c.fillRect(x0, ty - 0.15 * vs, x1 - x0, 0.65 * vs);
   }
 
-  drawStartSignal(c, s, X, ty, vs, bodyTop, now);
+  drawStartSignal(c, s, X, ty, vs, bodyTop, now, sky);
   drawTrain(c, W, H, s, { X, sc, vs, ty, bodyTop, bodyBot, wireY, line, terminal, doorsOpen, skin, view: env.tunnel ? null : env.art });
 
   // ---------- 光影：车灯光束里的灰尘、铁轨反光、速度线 ----------
@@ -666,14 +672,14 @@ function farView(s, art, wall, W, sc, x = 0) {
 const VIEW_START = { guanggu: 0.02, shonan: 0.12, wupper: 0.1, shushan: 0.12, chaohu: 0.08, fields: 0.02, night: 0.2, blossom: 0.02, autumn: 0.3 };
 
 // 隧道：手绘的管片墙、灯和电缆跟着列车一样快地往后退；灯带是本线路的颜色
-function drawTunnel(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, color }, sky) {
+function drawTunnel(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, color }) {
   const wall = ty - 0.42 * vs, scale = Math.max(wall / ART_H, W * 0.68 / 1000);
   const n = Math.max(1, Math.floor((900 * sc) / (ART_W * scale)));      // 900 米里铺几张（宁大勿小，顶上才不会露边）
   const k = (900 * sc) / n / ART_W;
   coverStrip(c, TUNNEL, { w: W, bottom: wall + 1, scale: k, shift: s.x * sc - headX + n * ART_W * k });
   const m0 = s.x + (0 - headX) / sc, m1 = s.x + (W - headX) / sc;
   // 线路色灯带
-  const by = bodyTop - (sky ? 2.5 : 1.75) * vs, bh = Math.max(3, 0.16 * vs);
+  const by = bodyTop - 1.75 * vs, bh = Math.max(3, 0.16 * vs);
   const gl = c.createLinearGradient(0, by - 1.1 * vs, 0, by + 1.1 * vs);
   gl.addColorStop(0, rgba(color, 0)); gl.addColorStop(0.5, rgba(color, 0.5)); gl.addColorStop(1, rgba(color, 0));
   c.fillStyle = gl; c.fillRect(0, by - 1.1 * vs, W, 2.2 * vs);
@@ -681,20 +687,15 @@ function drawTunnel(c, W, H, s, { X, sc, vs, ty, bodyTop, wireY, headX, color },
   c.fillStyle = "rgba(255,255,255,.65)"; c.fillRect(0, by - bh / 6, W, bh / 3);
   // 刚性接触网的吊架，每 6 米一个
   c.fillStyle = "#1b2c3c";
-  if (!sky) for (let j = Math.floor(m0 / 6); j * 6 < m1 + 6; j++) {
+  for (let j = Math.floor(m0 / 6); j * 6 < m1 + 6; j++) {
     const px = X(j * 6); c.fillRect(px - 0.05 * vs, wireY - 0.5 * vs, 0.1 * vs, 0.5 * vs); c.fillRect(px - 0.3 * vs, wireY - 0.55 * vs, 0.6 * vs, 0.1 * vs);
   }
   // 疏散平台：混凝土边台 + 黄线
   const g = c.createLinearGradient(0, wall, 0, ty);
   g.addColorStop(0, "#8d8f92"); g.addColorStop(0.25, "#5a6672"); g.addColorStop(1, "#223140");
   c.fillStyle = g; c.fillRect(0, wall, W, ty - wall);
-  if (sky) { // 没有钢轨：下面是平平的隧道地面
-    const f = c.createLinearGradient(0, ty, 0, H);
-    f.addColorStop(0, "#223140"); f.addColorStop(1, "#0f1a26");
-    c.fillStyle = f; c.fillRect(0, ty, W, H - ty);
-  }
   c.fillStyle = "#ffce53"; c.fillRect(0, wall, W, Math.max(1.5, 0.06 * vs));
-  if (!sky) milestones(c, m0, m1, X, vs, wall + 0.09 * vs, 0.24);
+  milestones(c, m0, m1, X, vs, wall + 0.09 * vs, 0.24);
 }
 
 // 高架桥：远处是沿线风景（慢慢移动），近处是接触网立柱和桥边护栏（跟着列车一样快）。
@@ -765,19 +766,29 @@ function drawSkyway(c, W, H, s, { X, sc, vs, bodyTop, headX, art }) {
     c.fillStyle = L.rim; c.fillRect(px - w * 0.6, top, w * 1.2, Math.max(1.5, 0.06 * vs));
   }
 }
+// 露天车站：没有墙和天花板，这一站的地标直接立在风景里；头顶只有一条薄薄的玻璃雨棚
+function drawOpenStation(c, W, { X, sc, vs, wa, wb, mark, name, ceil, beamTop, now }) {
+  const top = Math.max(0, beamTop - 15 * vs), m0 = mark - PLATFORM_LEN - STATION_BEHIND, m1 = mark + STATION_AHEAD;
+  drawStationArt(c, name, { a: wa, b: wb, top, bot: beamTop + 2 }, X, m0, m1, mark, sc, now / 1000, true);
+  const a = X(mark - PLATFORM_LEN), b = X(mark + 4), h = 0.26 * vs;
+  if (b < 0 || a > W) return;
+  for (let m = mark - PLATFORM_LEN + 5; m <= mark + 2; m += 18) { // 细细的柱子
+    const px = X(m), w = Math.max(3, 0.17 * vs);
+    if (px < -20 || px > W + 20) continue;
+    c.fillStyle = "#f4f8fb"; c.fillRect(px - w / 2, ceil, w, beamTop - ceil);
+    c.fillStyle = "rgba(40,64,92,.45)"; c.fillRect(px, ceil, w / 2, beamTop - ceil);
+    c.strokeStyle = "#e6edf3"; c.lineWidth = Math.max(1.5, 0.1 * vs);
+    c.beginPath(); c.moveTo(px - 1.6 * sc, ceil); c.quadraticCurveTo(px, ceil + 0.1 * vs, px, ceil + 1.1 * vs); c.quadraticCurveTo(px, ceil + 0.1 * vs, px + 1.6 * sc, ceil); c.stroke();
+  }
+  const g = c.createLinearGradient(0, ceil - h, 0, ceil);
+  g.addColorStop(0, "rgba(226,246,255,.95)"); g.addColorStop(0.6, "rgba(140,205,232,.8)"); g.addColorStop(1, "#ffffff");
+  c.fillStyle = g; roundRect(c, a, ceil - h, b - a, h, h / 2); c.fill();
+}
 // 轨道梁：下面开口的钢箱，列车的轮子藏在里面跑
-function drawBeam(c, W, H, s, { X, sc, vs, ty, bodyTop, headX, atStation, tunnel }) {
+function drawBeam(c, W, H, s, { X, sc, vs, ty, bodyTop, headX }) {
   const top = bodyTop - BEAM[0] * vs, bot = bodyTop - BEAM[1] * vs, h = bot - top;
   const m0 = s.x + (0 - headX) / sc, m1 = s.x + (W - headX) / sc;
-  // 站厅里：车头前面那段的下方是安全网和地面
-  atStation.forEach(({ wa, wb, onWall }) => {
-    if (!onWall) return;
-    const g = c.createLinearGradient(0, ty, 0, H);
-    g.addColorStop(0, "#41566a"); g.addColorStop(1, "#1a2838");
-    c.fillStyle = g; c.fillRect(wa, ty, wb - wa, H - ty);
-    c.fillStyle = "#ffce53"; c.fillRect(wa, ty, wb - wa, Math.max(2, 0.07 * vs));
-  });
-  c.fillStyle = tunnel ? "rgba(0,0,0,.35)" : "rgba(10,30,60,.18)"; c.fillRect(0, bot, W, 0.14 * vs);
+  c.fillStyle = "rgba(10,30,60,.18)"; c.fillRect(0, bot, W, 0.14 * vs);
   const g = c.createLinearGradient(0, top, 0, bot);
   g.addColorStop(0, "#fdfefe"); g.addColorStop(0.14, "#dfe6ee"); g.addColorStop(0.6, "#a9b6c6"); g.addColorStop(1, "#67778c");
   c.fillStyle = g; c.fillRect(0, top, W, h);
@@ -810,16 +821,17 @@ function rgba(hex, a) {
 // 列车：外形由车型（o.skin，见 lib/skins.js）决定——老式、现代、超级、未来、星际
 // ---------- 出站信号机：站台末端，车头前方。红灯时上方倒计时，绿灯才能出发 ----------
 export const SIGNAL_AT = 9; // 信号机在车头前方几米
-function drawStartSignal(c, s, X, ty, vs, bodyTop, now) {
+function drawStartSignal(c, s, X, ty, vs, bodyTop, now, sky) {
   const x = X(SIGNAL_AT);
   if (x < -60 || x > c.canvas.width + 60) return;
   const red = s.sigLeft > 0;
   const top = bodyTop - 0.2 * vs;
   // 立柱
   c.fillStyle = "#4b5563";
-  c.fillRect(x - 0.09 * vs, top, 0.18 * vs, ty - top);
+  if (sky) c.fillRect(x - 0.09 * vs, bodyTop - BEAM[1] * vs, 0.18 * vs, 0.5 * vs); // 挂在轨道梁下面
+  else c.fillRect(x - 0.09 * vs, top, 0.18 * vs, ty - top);
   c.fillStyle = "#1f2937";
-  c.fillRect(x - 0.35 * vs, ty - 0.12 * vs, 0.7 * vs, 0.12 * vs);
+  if (!sky) c.fillRect(x - 0.35 * vs, ty - 0.12 * vs, 0.7 * vs, 0.12 * vs);
   // 灯箱：上红下绿
   const bw = 0.9 * vs, bh = 1.75 * vs, bx = x - bw / 2, by = top;
   c.fillStyle = "#111827";
@@ -1320,7 +1332,7 @@ export function drawTrainPreview(c, W, H, skin, line) {
   const X = (m) => W * 0.04 + m * sc;
   if (skin.wheels === "suspend") {
     const o = { X, sc, vs, ty, bodyTop: bodyTop + 0.6 * vs, bodyBot: bodyBot + 0.6 * vs };
-    drawBeam(c, W, H, s, { ...o, headX: X(s.x), atStation: [] });
+    drawBeam(c, W, H, s, { ...o, headX: X(s.x) });
     drawTrain(c, W, H, s, { ...o, line, terminal: "终点站", doorsOpen: 0, skin, onlyFront: true, view: "dusk" });
     return;
   }
