@@ -1232,7 +1232,7 @@ function extra(c, kind, x, gy, u, P, r) {
 const WATERY = new Set(["lake", "swanLake", "river", "riverBend", "pond", "sea", "ferry", "lotusPond", "willowPond", "dam"]);
 const PAVED = new Set(["railStation", "hsr", "expo", "amusement", "busStation", "port", "skyline", "govTower", "quantum", "sciLab", "hitech", "theater", "library", "museum", "hospital", "oldStreet", "market", "residential", "workshop"]);
 
-const SKY_OF = { da: "dusk", mo: "day", no: "day", go: "dusk", du: "dusk", ni: "night" };
+const SKY_OF = { da: "dusk", mo: "day", no: "day", go: "dusk", du: "dusk", ni: "nightSky" };
 
 // ---------- 画整幅长图（缓存） ----------
 const CACHE = new Map();
